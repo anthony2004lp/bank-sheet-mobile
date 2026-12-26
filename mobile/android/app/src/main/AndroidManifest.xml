@@ -1,5 +1,9 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Periodic sync uses WorkManager without app notifications. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" tools:node="remove" />
     <application
         android:label="BankSheetMobile"
         android:allowBackup="false"
@@ -7,7 +11,8 @@
         android:dataExtractionRules="@xml/private_data"
         android:usesCleartextTraffic="false"
         android:name="${applicationName}"
-        android:icon="@drawable/bsm_launcher">
+        android:icon="@drawable/bsm_launcher"
+        android:roundIcon="@drawable/bsm_launcher">
         <activity
             android:name=".MainActivity"
             android:exported="true"
