@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: banksheetmobile
+    runtime: docker
+    plan: free
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeployTrigger: "off"
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: APP_API_KEY
+        sync: false
+      - key: GOOGLE_CREDS_JSON
+        sync: false
+      - key: SPREADSHEET_ID
+        sync: false
+      - key: SHEET_MAPPING_PATH
+        value: /etc/secrets/mapping.local.json
+      - key: WRITES_ENABLED
+        value: "false"
+      - key: ALLOW_SCHEMA_MAINTENANCE
+        value: "false"
+      - key: GOOGLE_TIMEOUT_SECONDS
+        value: "20"

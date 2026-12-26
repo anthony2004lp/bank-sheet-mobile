@@ -1,0 +1,8 @@
+/.gradle/
+/.kotlin/
+/captures/
+/local.properties
+/key.properties
+GeneratedPluginRegistrant.java
+.cxx/
+.externalNativeBuild/

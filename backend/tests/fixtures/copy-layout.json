@@ -1,0 +1,162 @@
+{
+  "aviso": "Estructura sintética para la copia aislada. Usar la interfaz de Sheets para revisar tipos y formatos.",
+  "hojas": [
+    {
+      "titulo": "Movimientos",
+      "encabezados": [
+        "Clase",
+        "Concepto",
+        "Fecha",
+        "Importe",
+        "Rubro",
+        "Impacto",
+        "Saldo",
+        "Nota"
+      ],
+      "fila_encabezado": 1,
+      "primera": 3,
+      "ultima": 25,
+      "plantilla": 28,
+      "filas": [
+        {
+          "fila": 3,
+          "datos": [
+            "Entrada",
+            "Saldo de práctica",
+            "2026-02-03",
+            12.25,
+            "Práctica",
+            "=IF(A3=\"Entrada\",D3,-D3)",
+            "=SUM(F$3:F3)",
+            "Dato auxiliar"
+          ]
+        },
+        {
+          "fila": 4,
+          "datos": [
+            "Salida",
+            "Material de práctica",
+            "2026-02-04",
+            2.1,
+            "Material",
+            "=IF(A4=\"Entrada\",D4,-D4)",
+            "=SUM(F$3:F4)",
+            ""
+          ]
+        },
+        {
+          "fila": 28,
+          "datos": [
+            "",
+            "",
+            "",
+            "",
+            "",
+            "=IF(A28=\"Entrada\",D28,-D28)",
+            "=SUM(F$3:F28)",
+            ""
+          ]
+        }
+      ]
+    },
+    {
+      "titulo": "Catalogos",
+      "filas": [
+        {
+          "fila": 1,
+          "datos": [
+            "Tipo",
+            "Categoría"
+          ]
+        },
+        {
+          "fila": 2,
+          "datos": [
+            "Entrada",
+            "Práctica"
+          ]
+        },
+        {
+          "fila": 3,
+          "datos": [
+            "Salida",
+            "Material"
+          ]
+        }
+      ]
+    },
+    {
+      "titulo": "Dashboard",
+      "filas": [
+        {
+          "fila": 1,
+          "datos": [
+            "Balance confirmado",
+            "=SUM(Movimientos!F3:F25)"
+          ]
+        }
+      ]
+    },
+    {
+      "titulo": "Resumen_Mensual",
+      "filas": [
+        {
+          "fila": 1,
+          "datos": [
+            "Cantidad de entradas",
+            "=COUNTIF(Movimientos!A3:A25,\"Entrada\")"
+          ]
+        }
+      ]
+    },
+    {
+      "titulo": "Pasajes_Mama",
+      "filas": [
+        {
+          "fila": 1,
+          "datos": [
+            "Valor sintético intacto"
+          ]
+        }
+      ]
+    },
+    {
+      "titulo": "Fondo_Mamita",
+      "filas": [
+        {
+          "fila": 1,
+          "datos": [
+            "Valor sintético intacto"
+          ]
+        }
+      ]
+    },
+    {
+      "titulo": "Deudas_Pendientes",
+      "filas": [
+        {
+          "fila": 1,
+          "datos": [
+            "Valor sintético intacto"
+          ]
+        }
+      ]
+    },
+    {
+      "titulo": "Notas_Referencia",
+      "filas": [
+        {
+          "fila": 1,
+          "datos": [
+            "Valor sintético intacto"
+          ]
+        }
+      ]
+    }
+  ],
+  "conciliacion": {
+    "entradas": "12.25",
+    "salidas": "2.10",
+    "balance": "10.15"
+  }
+}
