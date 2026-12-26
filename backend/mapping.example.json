@@ -1,0 +1,43 @@
+{
+  "sheet_id": 123,
+  "header_row": 1,
+  "first_row": 3,
+  "last_row": 25,
+  "headers": [
+    "Clase",
+    "Concepto",
+    "Fecha",
+    "Importe",
+    "Rubro",
+    "Impacto",
+    "Saldo",
+    "Nota"
+  ],
+  "fields": {
+    "fecha": "Fecha",
+    "tipo": "Clase",
+    "categoria": "Rubro",
+    "monto": "Importe",
+    "descripcion": "Concepto"
+  },
+  "date_storage": "iso",
+  "amount_storage": "number",
+  "type_labels": {
+    "Entrada": "Entrada",
+    "Salida": "Salida"
+  },
+  "catalog": {
+    "range": "A2:B50",
+    "category_column": 1,
+    "type_column": 0
+  },
+  "allow_free_category": false,
+  "template_row": 28,
+  "formula_columns": [
+    "Impacto",
+    "Saldo"
+  ],
+  "boundary_rows": [],
+  "trash_approved": false,
+  "fingerprint": null
+}
