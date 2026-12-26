@@ -7,6 +7,8 @@ import 'core/controller.dart';
 import 'features/overview.dart';
 import 'features/movements.dart';
 import 'features/settings.dart';
+import 'theme/app_theme.dart';
+import 'widgets/fintech_widgets.dart';
 
 class BankSheetApp extends ConsumerStatefulWidget {
   const BankSheetApp({super.key});
@@ -46,27 +48,16 @@ class _BankSheetAppState extends ConsumerState<BankSheetApp>
   @override
   Widget build(BuildContext context) {
     final ledger = ref.watch(controllerProvider);
-    ThemeData theme(Brightness brightness) => ThemeData(
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xff166753),
-        brightness: brightness,
-      ),
-      useMaterial3: true,
-      inputDecorationTheme: const InputDecorationTheme(
-        border: OutlineInputBorder(),
-      ),
-    );
     return MaterialApp(
       title: 'BankSheetMobile',
+      debugShowCheckedModeBanner: false,
       locale: const Locale('es', 'PE'),
       supportedLocales: const [Locale('es', 'PE')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      theme: theme(Brightness.light),
-      darkTheme: theme(Brightness.dark),
+      theme: AppTheme.light(),
+      darkTheme: AppTheme.dark(),
       themeMode: ledger.theme,
-      home: ledger.initialized
-          ? const LedgerHome()
-          : const Scaffold(body: Center(child: CircularProgressIndicator())),
+      home: ledger.initialized ? const LedgerHome() : const LoadingView(),
     );
   }
 }
@@ -86,6 +77,8 @@ class _LedgerHomeState extends ConsumerState<LedgerHome> {
   Widget build(BuildContext context) {
     final ledger = ref.watch(controllerProvider);
     final setup = ledger.connection == null && ledger.cache?.loaded != true;
+    final palette = AppPalette.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     if (setup) {
       return const Scaffold(
         appBar: null,
@@ -94,40 +87,91 @@ class _LedgerHomeState extends ConsumerState<LedgerHome> {
     }
     return Scaffold(
       appBar: AppBar(
-        title: Text(_titles[_tab]),
+        titleSpacing: 16,
+        title: _tab == 0
+            ? Row(
+                children: [
+                  Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(9),
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          palette.heroGradientStart,
+                          palette.primaryAccent,
+                        ],
+                      ),
+                    ),
+                    child: const Icon(
+                      Icons.account_balance_rounded,
+                      color: Colors.white,
+                      size: 16,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text(
+                      _titles[_tab],
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              )
+            : Text(_titles[_tab]),
         actions: [
+          IconButton(
+            tooltip: isDark ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro',
+            icon: Icon(
+              isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+            ),
+            onPressed: () =>
+                ledger.preference('theme', isDark ? 'light' : 'dark'),
+          ),
           if (_tab != 3)
             IconButton(
               tooltip: ledger.hidden ? 'Mostrar importes' : 'Ocultar importes',
               icon: Icon(
                 ledger.hidden
-                    ? Icons.visibility_off_outlined
-                    : Icons.visibility_outlined,
+                    ? Icons.visibility_off_rounded
+                    : Icons.visibility_rounded,
               ),
               onPressed: () =>
                   ledger.preference('hide_amounts', '${!ledger.hidden}'),
             ),
-          IconButton(
-            tooltip: 'Sincronización',
-            icon: Icon(ledger.syncing ? Icons.sync : Icons.cloud_outlined),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const SyncPage()),
+          Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: IconButton(
+              tooltip: 'Sincronización',
+              icon: Icon(
+                ledger.syncing
+                    ? Icons.sync_rounded
+                    : ledger.status == 'ok'
+                    ? Icons.cloud_done_rounded
+                    : Icons.cloud_outlined,
+                color: ledger.syncing
+                    ? palette.primaryAccent
+                    : ledger.status == 'ok'
+                    ? palette.income
+                    : null,
+              ),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const SyncPage()),
+              ),
             ),
           ),
         ],
       ),
       body: Column(
         children: [
-          if (ledger.syncing) const LinearProgressIndicator(),
+          if (ledger.syncing) const LinearProgressIndicator(minHeight: 2.5),
           if (ledger.loadingError != null)
-            ListTile(
-              leading: const Icon(Icons.error_outline),
-              title: Text(ledger.loadingError!),
-              trailing: TextButton(
-                onPressed: ledger.reload,
-                child: const Text('Reintentar'),
-              ),
+            FintechErrorBanner(
+              message: ledger.loadingError!,
+              onRetry: ledger.reload,
             ),
           Expanded(
             child: IndexedStack(
@@ -143,33 +187,42 @@ class _LedgerHomeState extends ConsumerState<LedgerHome> {
         ],
       ),
       floatingActionButton: _tab <= 1 && ledger.cache?.loaded == true
-          ? FloatingActionButton(
+          ? FintechFab(
               tooltip: 'Añadir movimiento',
               onPressed: () => editMovement(context),
-              child: const Icon(Icons.add),
+              icon: Icons.add_rounded,
             )
           : null,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (index) => setState(() => _tab = index),
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.dashboard_outlined),
-            label: 'Inicio',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.receipt_long_outlined),
-            label: 'Movimientos',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.bar_chart_outlined),
-            label: 'Estadísticas',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.settings_outlined),
-            label: 'Ajustes',
-          ),
-        ],
+      bottomNavigationBar: Container(
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: palette.border)),
+        ),
+        child: NavigationBar(
+          selectedIndex: _tab,
+          onDestinationSelected: (index) => setState(() => _tab = index),
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.dashboard_outlined),
+              selectedIcon: Icon(Icons.dashboard_rounded),
+              label: 'Inicio',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.receipt_long_outlined),
+              selectedIcon: Icon(Icons.receipt_long_rounded),
+              label: 'Movimientos',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.bar_chart_outlined),
+              selectedIcon: Icon(Icons.bar_chart_rounded),
+              label: 'Estadísticas',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.settings_outlined),
+              selectedIcon: Icon(Icons.settings_rounded),
+              label: 'Ajustes',
+            ),
+          ],
+        ),
       ),
     );
   }
