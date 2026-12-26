@@ -5,6 +5,8 @@ import '../core/controller.dart';
 import '../core/movement.dart';
 import '../core/store.dart';
 import '../core/sync.dart';
+import '../theme/app_theme.dart';
+import '../widgets/fintech_widgets.dart';
 import 'common.dart';
 import 'movements.dart';
 
@@ -33,174 +35,379 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   Widget build(BuildContext context) {
     final ledger = ref.watch(controllerProvider);
     final cache = ledger.cache;
+    final palette = AppPalette.of(context);
     if (!_filled && ledger.connection != null) {
       _url.text = ledger.connection!.url;
       _filled = true;
     }
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
       children: [
         if (widget.setup) ...[
-          Text(
-            'BankSheetMobile',
-            style: Theme.of(context).textTheme.headlineMedium,
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Conecta tu servidor para cargar el historial de Google Sheets.',
-          ),
-          const SizedBox(height: 16),
-        ],
-        TextField(
-          controller: _url,
-          keyboardType: TextInputType.url,
-          autocorrect: false,
-          decoration: const InputDecoration(
-            labelText: 'URL HTTPS del servidor',
-          ),
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _key,
-          obscureText: true,
-          autocorrect: false,
-          enableSuggestions: false,
-          decoration: InputDecoration(
-            labelText: ledger.connection == null
-                ? 'Clave de acceso'
-                : 'Nueva clave de acceso',
-            helperText: ledger.connection == null
-                ? null
-                : 'Déjala vacía para conservar la clave de esta URL.',
-          ),
-        ),
-        const SizedBox(height: 8),
-        FilledButton(
-          onPressed: _saving || ledger.syncing
-              ? null
-              : () async {
-                  setState(() => _saving = true);
-                  try {
-                    await ledger.configure(_url.text, _key.text);
-                    _key.clear();
-                    if (context.mounted) {
-                      feedback(context, 'Configuración guardada. Conectando…');
-                    }
-                  } catch (error) {
-                    if (context.mounted) feedback(context, safeError(error));
-                  } finally {
-                    if (mounted) setState(() => _saving = false);
-                  }
-                },
-          child: const Text('Guardar y conectar'),
-        ),
-        ListTile(
-          leading: const Icon(Icons.cloud_outlined),
-          title: Text(
-            ledger.syncing
-                ? 'Conectando con el servidor…'
-                : syncMessage(ledger.status),
-          ),
-        ),
-        const Divider(),
-        DropdownButtonFormField<ThemeMode>(
-          initialValue: ledger.theme,
-          decoration: const InputDecoration(labelText: 'Tema'),
-          items: const [
-            DropdownMenuItem(value: ThemeMode.system, child: Text('Sistema')),
-            DropdownMenuItem(value: ThemeMode.light, child: Text('Claro')),
-            DropdownMenuItem(value: ThemeMode.dark, child: Text('Oscuro')),
-          ],
-          onChanged: (mode) {
-            if (mode != null) ledger.preference('theme', mode.name);
-          },
-        ),
-        SwitchListTile(
-          title: const Text('Sincronización automática'),
-          value: ledger.automatic,
-          onChanged: (enabled) => ledger.preference('automatic', '$enabled'),
-        ),
-        SwitchListTile(
-          title: const Text('Ocultar importes'),
-          value: ledger.hidden,
-          onChanged: (enabled) => ledger.preference('hide_amounts', '$enabled'),
-        ),
-        ListTile(
-          leading: const Icon(Icons.sync),
-          title: const Text('Sincronización'),
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const SyncPage()),
-          ),
-        ),
-        ListTile(
-          leading: const Icon(Icons.delete_outline),
-          title: const Text('Inactivos'),
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const TrashPage()),
-          ),
-        ),
-        if (cache?.meta['maintenance_enabled'] == 'true')
-          ListTile(
-            leading: const Icon(Icons.fingerprint),
-            title: const Text('Normalizar identificadores'),
-            subtitle: const Text(
-              'Asigna UUID a las filas válidas que aún carecen de identificador.',
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(22),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  palette.heroGradientStart,
+                  palette.heroGradientMid,
+                  palette.heroGradientEnd,
+                ],
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: palette.heroShadow,
+                  blurRadius: 20,
+                  offset: const Offset(0, 10),
+                ),
+              ],
             ),
-            onTap: ledger.syncing
-                ? null
-                : () async {
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: const Icon(
+                    Icons.account_balance_rounded,
+                    color: Colors.white,
+                    size: 24,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  'BankSheetMobile',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 24,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.4,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Conecta tu servidor para cargar el historial de Google Sheets.',
+                  style: TextStyle(
+                    color: Color(0xFFDCE7F7),
+                    fontSize: 14,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+        ],
+        const SectionHeader(title: 'Conexión al servidor'),
+        const SizedBox(height: 10),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: palette.surfaceCard,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: palette.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: _url,
+                keyboardType: TextInputType.url,
+                autocorrect: false,
+                decoration: const InputDecoration(
+                  labelText: 'URL HTTPS del servidor',
+                  prefixIcon: Icon(Icons.link_rounded),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _key,
+                obscureText: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: InputDecoration(
+                  labelText: ledger.connection == null
+                      ? 'Clave de acceso'
+                      : 'Nueva clave de acceso',
+                  prefixIcon: const Icon(Icons.key_rounded),
+                  helperText: ledger.connection == null
+                      ? null
+                      : 'Déjala vacía para conservar la clave de esta URL.',
+                ),
+              ),
+              const SizedBox(height: 14),
+              FilledButton(
+                onPressed: _saving || ledger.syncing
+                    ? null
+                    : () async {
+                        setState(() => _saving = true);
+                        try {
+                          await ledger.configure(_url.text, _key.text);
+                          _key.clear();
+                          if (context.mounted) {
+                            feedback(
+                              context,
+                              'Configuración guardada. Conectando…',
+                            );
+                          }
+                        } catch (error) {
+                          if (context.mounted) {
+                            feedback(context, safeError(error));
+                          }
+                        } finally {
+                          if (mounted) setState(() => _saving = false);
+                        }
+                      },
+                child: _saving
+                    ? const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.2,
+                              color: Colors.white,
+                            ),
+                          ),
+                          SizedBox(width: 10),
+                          Text('Conectando…'),
+                        ],
+                      )
+                    : const Text('Guardar y conectar'),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: palette.surfaceSubtle,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      ledger.syncing
+                          ? Icons.sync_rounded
+                          : ledger.status == 'ok'
+                          ? Icons.cloud_done_rounded
+                          : Icons.cloud_outlined,
+                      size: 18,
+                      color: ledger.status == 'ok' || ledger.syncing
+                          ? palette.income
+                          : palette.textSecondary,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        ledger.syncing
+                            ? 'Conectando con el servidor…'
+                            : syncMessage(ledger.status),
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
+                          color: palette.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
+        const SectionHeader(title: 'Apariencia y preferencias'),
+        const SizedBox(height: 10),
+        Container(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
+          decoration: BoxDecoration(
+            color: palette.surfaceCard,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: palette.border),
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: Column(
+              children: [
+                DropdownButtonFormField<ThemeMode>(
+                  initialValue: ledger.theme,
+                  decoration: const InputDecoration(
+                    labelText: 'Tema',
+                    prefixIcon: Icon(Icons.contrast_rounded),
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                      value: ThemeMode.system,
+                      child: Text('Sistema'),
+                    ),
+                    DropdownMenuItem(
+                      value: ThemeMode.light,
+                      child: Text('Claro'),
+                    ),
+                    DropdownMenuItem(
+                      value: ThemeMode.dark,
+                      child: Text('Oscuro'),
+                    ),
+                  ],
+                  onChanged: (mode) {
+                    if (mode != null) ledger.preference('theme', mode.name);
+                  },
+                ),
+                const SizedBox(height: 8),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Sincronización automática'),
+                  value: ledger.automatic,
+                  onChanged: (enabled) =>
+                      ledger.preference('automatic', '$enabled'),
+                ),
+                const Divider(),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Ocultar importes'),
+                  value: ledger.hidden,
+                  onChanged: (enabled) =>
+                      ledger.preference('hide_amounts', '$enabled'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 20),
+        const SectionHeader(title: 'Datos y soporte'),
+        const SizedBox(height: 10),
+        Container(
+          decoration: BoxDecoration(
+            color: palette.surfaceCard,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: palette.border),
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: Column(
+              children: [
+                ListTile(
+                  leading: _SettingsIcon(
+                    icon: Icons.sync_rounded,
+                    color: palette.income,
+                    bg: palette.incomeContainer,
+                  ),
+                  title: const Text('Sincronización'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const SyncPage()),
+                  ),
+                ),
+                const Divider(indent: 16, endIndent: 16),
+                ListTile(
+                  leading: _SettingsIcon(
+                    icon: Icons.delete_outline_rounded,
+                    color: palette.textSecondary,
+                    bg: palette.surfaceSubtle,
+                  ),
+                  title: const Text('Inactivos'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const TrashPage()),
+                  ),
+                ),
+                if (cache?.meta['maintenance_enabled'] == 'true') ...[
+                  const Divider(indent: 16, endIndent: 16),
+                  ListTile(
+                    leading: _SettingsIcon(
+                      icon: Icons.fingerprint_rounded,
+                      color: palette.primaryAccent,
+                      bg: palette.incomeContainer,
+                    ),
+                    title: const Text('Normalizar identificadores'),
+                    subtitle: const Text(
+                      'Asigna UUID a las filas válidas que aún carecen de identificador.',
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: ledger.syncing
+                        ? null
+                        : () async {
+                            if (!await confirm(
+                              context,
+                              'Normalizar IDs en Google Sheets',
+                              'Se escribirá un identificador en cada fila válida sin UUID. Evita editar u ordenar el libro durante el proceso.',
+                              'Normalizar',
+                            )) {
+                              return;
+                            }
+                            final code = await ledger.sync(normalize: true);
+                            if (context.mounted) {
+                              feedback(
+                                context,
+                                code == 'ok'
+                                    ? 'Normalización confirmada y caché refrescada.'
+                                    : syncMessage(code),
+                              );
+                            }
+                          },
+                  ),
+                ],
+                const Divider(indent: 16, endIndent: 16),
+                ListTile(
+                  leading: _SettingsIcon(
+                    icon: Icons.cleaning_services_outlined,
+                    color: palette.expense,
+                    bg: palette.expenseContainer,
+                  ),
+                  enabled: cache?.queue.isEmpty == true && !ledger.syncing,
+                  title: const Text('Limpiar caché'),
+                  subtitle: const Text(
+                    'Disponible cuando no hay operaciones pendientes.',
+                  ),
+                  onTap: () async {
                     if (!await confirm(
                       context,
-                      'Normalizar IDs en Google Sheets',
-                      'Se escribirá un identificador en cada fila válida sin UUID. Evita editar u ordenar el libro durante el proceso.',
-                      'Normalizar',
+                      'Limpiar caché local',
+                      'El historial guardado se descargará de nuevo en la próxima sincronización.',
+                      'Limpiar',
+                      destructive: true,
                     )) {
                       return;
                     }
-                    final code = await ledger.sync(normalize: true);
-                    if (context.mounted) {
-                      feedback(
-                        context,
-                        code == 'ok'
-                            ? 'Normalización confirmada y caché refrescada.'
-                            : syncMessage(code),
-                      );
+                    try {
+                      await ledger.clear();
+                      if (context.mounted) {
+                        feedback(context, 'Caché local eliminada.');
+                      }
+                    } catch (error) {
+                      if (context.mounted) feedback(context, safeError(error));
                     }
                   },
-          ),
-        ListTile(
-          leading: const Icon(Icons.cleaning_services_outlined),
-          enabled: cache?.queue.isEmpty == true && !ledger.syncing,
-          title: const Text('Limpiar caché'),
-          subtitle: const Text(
-            'Disponible cuando no hay operaciones pendientes.',
-          ),
-          onTap: () async {
-            if (!await confirm(
-              context,
-              'Limpiar caché local',
-              'El historial guardado se descargará de nuevo en la próxima sincronización.',
-              'Limpiar',
-              destructive: true,
-            )) {
-              return;
-            }
-            try {
-              await ledger.clear();
-              if (context.mounted) feedback(context, 'Caché local eliminada.');
-            } catch (error) {
-              if (context.mounted) feedback(context, safeError(error));
-            }
-          },
-        ),
-        ListTile(
-          leading: const Icon(Icons.help_outline),
-          title: const Text('Ayuda y soporte'),
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const SupportPage()),
+                ),
+                const Divider(indent: 16, endIndent: 16),
+                ListTile(
+                  leading: _SettingsIcon(
+                    icon: Icons.help_outline_rounded,
+                    color: palette.primaryAccent,
+                    bg: palette.surfaceSubtle,
+                  ),
+                  title: const Text('Ayuda y soporte'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const SupportPage()),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ],
@@ -208,48 +415,115 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 }
 
+class _SettingsIcon extends StatelessWidget {
+  const _SettingsIcon({
+    required this.icon,
+    required this.color,
+    required this.bg,
+  });
+  final IconData icon;
+  final Color color;
+  final Color bg;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 36,
+    height: 36,
+    decoration: BoxDecoration(
+      color: bg,
+      borderRadius: BorderRadius.circular(10),
+    ),
+    child: Icon(icon, color: color, size: 19),
+  );
+}
+
 class SupportPage extends StatelessWidget {
   const SupportPage({super.key});
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Ayuda y soporte')),
-    body: ListView(
-      padding: const EdgeInsets.all(16),
-      children: const [
-        ListTile(
-          title: Text('Conexión'),
-          subtitle: Text(
-            'Introduce en Ajustes la URL HTTPS del servidor y la clave configurada por el propietario. Si cambias la clave, sincroniza de nuevo para comprobar el acceso.',
-          ),
-        ),
-        ListTile(
-          title: Text('Trabajo sin red'),
-          subtitle: Text(
-            'Después de la primera descarga puedes consultar y guardar cambios offline. Revisa Sincronización antes de desinstalar o borrar los datos de Android.',
-          ),
-        ),
-        ListTile(
-          title: Text('Cambios en Google Sheets'),
-          subtitle: Text(
-            'Evita editar u ordenar el libro mientras la app envía cambios. Pulsa Sincronizar ahora después de editarlo. Para recuperar una fila borrada directamente, revisa el historial de versiones de Google.',
-          ),
-        ),
-        ListTile(
-          title: Text('Movimientos inactivos y conflictos'),
-          subtitle: Text(
-            'Puedes restaurar movimientos inactivos. Para revisar cambios concurrentes, abre Sincronización y compara ambas versiones.',
-          ),
-        ),
-        ListTile(
-          title: Text('Primer contacto con Render'),
-          subtitle: Text(
-            'El servidor gratuito puede tardar al reconectar. Los cambios locales siguen guardados en el dispositivo.',
-          ),
-        ),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    const items = [
+      (
+        Icons.link_rounded,
+        'Conexión',
+        'Introduce en Ajustes la URL HTTPS del servidor y la clave configurada por el propietario. Si cambias la clave, sincroniza de nuevo para comprobar el acceso.',
+      ),
+      (
+        Icons.wifi_off_rounded,
+        'Trabajo sin red',
+        'Después de la primera descarga puedes consultar y guardar cambios offline. Revisa Sincronización antes de desinstalar o borrar los datos de Android.',
+      ),
+      (
+        Icons.table_chart_outlined,
+        'Cambios en Google Sheets',
+        'Evita editar u ordenar el libro mientras la app envía cambios. Pulsa Sincronizar ahora después de editarlo. Para recuperar una fila borrada directamente, revisa el historial de versiones de Google.',
+      ),
+      (
+        Icons.compare_arrows_rounded,
+        'Movimientos inactivos y conflictos',
+        'Puedes restaurar movimientos inactivos. Para revisar cambios concurrentes, abre Sincronización y compara ambas versiones.',
+      ),
+      (
+        Icons.cloud_queue_rounded,
+        'Primer contacto con Render',
+        'El servidor gratuito puede tardar al reconectar. Los cambios locales siguen guardados en el dispositivo.',
+      ),
+    ];
+    return Scaffold(
+      appBar: AppBar(title: const Text('Ayuda y soporte')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          for (final entry in items)
+            Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: palette.surfaceCard,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: palette.border),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _SettingsIcon(
+                    icon: entry.$1,
+                    color: palette.income,
+                    bg: palette.incomeContainer,
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          entry.$2,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: palette.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          entry.$3,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            color: palette.textSecondary,
+                            height: 1.45,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 class SyncPage extends ConsumerWidget {
@@ -260,38 +534,113 @@ class SyncPage extends ConsumerWidget {
     final ledger = ref.watch(controllerProvider);
     final cache = ledger.cache;
     final operations = cache?.queue ?? <QueueItem>[];
+    final palette = AppPalette.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Sincronización')),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
         children: [
-          if (ledger.syncing) const LinearProgressIndicator(),
+          if (ledger.syncing) ...[
+            const ClipRRect(
+              borderRadius: BorderRadius.all(Radius.circular(999)),
+              child: LinearProgressIndicator(minHeight: 3),
+            ),
+            const SizedBox(height: 8),
+          ],
           DataStatus(ledger),
-          Text(
-            ledger.syncing
-                ? 'Conectando con el servidor…'
-                : syncMessage(ledger.status),
+          const SizedBox(height: 4),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: palette.surfaceCard,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: palette.border),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  ledger.syncing
+                      ? Icons.sync_rounded
+                      : Icons.info_outline_rounded,
+                  size: 18,
+                  color: palette.primaryAccent,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    ledger.syncing
+                        ? 'Conectando con el servidor…'
+                        : syncMessage(ledger.status),
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      color: palette.textSecondary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
           if (cache?.meta['warnings'] != null &&
-              cache!.meta['warnings'] != '[]')
-            const ListTile(
-              leading: Icon(Icons.warning_amber),
-              title: Text('Algunas filas de Sheets carecen de identificador.'),
-              subtitle: Text(
-                'Puedes consultarlas. Normaliza los IDs para editarlas.',
+              cache!.meta['warnings'] != '[]') ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: palette.warningContainer,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: palette.warning.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.warning_amber_rounded,
+                    color: palette.warning,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Algunas filas de Sheets carecen de identificador.',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: palette.onWarningContainer,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Puedes consultarlas. Normaliza los IDs para editarlas.',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: palette.onWarningContainer,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
-          const SizedBox(height: 12),
+          ],
+          const SizedBox(height: 14),
           FilledButton.icon(
-            icon: const Icon(Icons.sync),
+            icon: const Icon(Icons.sync_rounded),
             label: const Text('Sincronizar ahora'),
             onPressed: ledger.syncing ? null : () => ledger.sync(),
           ),
-          const SizedBox(height: 16),
-          Text(
-            'Operaciones pendientes',
-            style: Theme.of(context).textTheme.titleLarge,
+          const SizedBox(height: 22),
+          SectionHeader(
+            title: 'Operaciones pendientes',
+            subtitle: '${operations.length} en cola local',
           ),
+          const SizedBox(height: 10),
           if (operations.isEmpty)
             const EmptyView('No hay operaciones pendientes.'),
           for (final op in operations)
@@ -315,6 +664,7 @@ class _OperationTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ledger = ref.watch(controllerProvider);
+    final palette = AppPalette.of(context);
     final label = switch (operation.kind) {
       OperationKind.create => 'Alta',
       OperationKind.update => 'Edición',
@@ -324,71 +674,109 @@ class _OperationTile extends ConsumerWidget {
     final item = ledger.cache?.projected
         .where((m) => m.key == operation.entity)
         .firstOrNull;
-    return Card(
-      child: ListTile(
-        title: Text('$label${item == null ? '' : ' · ${item.category}'}'),
-        subtitle: Text(
-          [
-            operationLabels[operation.state] ?? operation.state,
-            if (operation.error != null) syncMessage(operation.error),
-            if (operation.depends != null) 'Espera la operación anterior',
-            if (operation.state == 'retry' && operation.due > 0)
-              'Reintento a partir de ${seenAt(DateTime.fromMillisecondsSinceEpoch(operation.due).toIso8601String())}',
-          ].join('\n'),
+    final isConflict = conflict != null || operation.state == 'conflict';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Card(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(
+            color: isConflict
+                ? palette.expense.withValues(alpha: 0.5)
+                : palette.border,
+          ),
         ),
-        trailing: conflict != null ? const Icon(Icons.chevron_right) : null,
-        onTap: conflict != null
-            ? () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) =>
-                      ConflictPage(operation: operation, conflict: conflict!),
-                ),
-              )
-            : null,
-        leading: conflict != null || operation.state == 'sending'
-            ? null
-            : PopupMenuButton<String>(
-                tooltip: 'Acciones de la operación',
-                itemBuilder: (_) => [
-                  if (operation.state == 'attention' &&
-                      operation.error != 'uncertain')
-                    const PopupMenuItem(
-                      value: 'retry',
-                      child: Text('Reanudar'),
-                    ),
-                  if (operation.state == 'pending' ||
-                      operation.state == 'attention')
-                    const PopupMenuItem(
-                      value: 'discard',
-                      child: Text('Descartar cambio local'),
-                    ),
-                  if (operation.state == 'retry')
-                    const PopupMenuItem(
-                      value: 'sync',
-                      child: Text('Verificar conexión'),
-                    ),
-                ],
-                onSelected: (value) async {
-                  try {
-                    if (value == 'retry') await ledger.retry(operation);
-                    if (value == 'sync') await ledger.sync();
-                    if (context.mounted &&
-                        value == 'discard' &&
-                        await confirm(
-                          context,
-                          'Descartar cambio local',
-                          'Se descartará esta operación y los cambios locales que dependan de ella.',
-                          'Descartar',
-                          destructive: true,
-                        )) {
-                      await ledger.discard(operation);
-                    }
-                  } catch (error) {
-                    if (context.mounted) feedback(context, safeError(error));
-                  }
-                },
+        child: ListTile(
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 6,
+          ),
+          title: Text('$label${item == null ? '' : ' · ${item.category}'}'),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 4),
+              StatusPill(
+                label: operationLabels[operation.state] ?? operation.state,
+                color: isConflict
+                    ? palette.onExpenseContainer
+                    : palette.onWarningContainer,
+                backgroundColor: isConflict
+                    ? palette.expenseContainer
+                    : palette.warningContainer,
               ),
+              if (operation.error != null ||
+                  operation.depends != null ||
+                  (operation.state == 'retry' && operation.due > 0)) ...[
+                const SizedBox(height: 5),
+                Text(
+                  [
+                    if (operation.error != null) syncMessage(operation.error),
+                    if (operation.depends != null)
+                      'Espera la operación anterior',
+                    if (operation.state == 'retry' && operation.due > 0)
+                      'Reintento a partir de ${seenAt(DateTime.fromMillisecondsSinceEpoch(operation.due).toIso8601String())}',
+                  ].join('\n'),
+                ),
+              ],
+            ],
+          ),
+          trailing: conflict != null
+              ? const Icon(Icons.chevron_right_rounded)
+              : null,
+          onTap: conflict != null
+              ? () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        ConflictPage(operation: operation, conflict: conflict!),
+                  ),
+                )
+              : null,
+          leading: conflict != null || operation.state == 'sending'
+              ? null
+              : PopupMenuButton<String>(
+                  tooltip: 'Acciones de la operación',
+                  itemBuilder: (_) => [
+                    if (operation.state == 'attention' &&
+                        operation.error != 'uncertain')
+                      const PopupMenuItem(
+                        value: 'retry',
+                        child: Text('Reanudar'),
+                      ),
+                    if (operation.state == 'pending' ||
+                        operation.state == 'attention')
+                      const PopupMenuItem(
+                        value: 'discard',
+                        child: Text('Descartar cambio local'),
+                      ),
+                    if (operation.state == 'retry')
+                      const PopupMenuItem(
+                        value: 'sync',
+                        child: Text('Verificar conexión'),
+                      ),
+                  ],
+                  onSelected: (value) async {
+                    try {
+                      if (value == 'retry') await ledger.retry(operation);
+                      if (value == 'sync') await ledger.sync();
+                      if (context.mounted &&
+                          value == 'discard' &&
+                          await confirm(
+                            context,
+                            'Descartar cambio local',
+                            'Se descartará esta operación y los cambios locales que dependan de ella.',
+                            'Descartar',
+                            destructive: true,
+                          )) {
+                        await ledger.discard(operation);
+                      }
+                    } catch (error) {
+                      if (context.mounted) feedback(context, safeError(error));
+                    }
+                  },
+                ),
+        ),
       ),
     );
   }
@@ -490,31 +878,122 @@ class _ConflictPageState extends ConsumerState<ConflictPage> {
       }
     }
 
+    final palette = AppPalette.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Resolver conflicto')),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
-          Text(
-            syncMessage(conflict.reason),
-            style: Theme.of(context).textTheme.titleLarge,
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: palette.expenseContainer,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: palette.expense.withValues(alpha: 0.35),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.warning_rounded,
+                      color: palette.expense,
+                      size: 22,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        syncMessage(conflict.reason),
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: palette.onExpenseContainer,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  seenAt(conflict.created),
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: palette.onExpenseContainer,
+                  ),
+                ),
+                if (server == null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    allowLocal
+                        ? 'Movimiento ausente en Sheets.'
+                        : 'No hay una versión de Sheets comprobada.',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: palette.onExpenseContainer,
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
-          Text(seenAt(conflict.created)),
-          if (server == null)
-            Text(
-              allowLocal
-                  ? 'Movimiento ausente en Sheets.'
-                  : 'No hay una versión de Sheets comprobada.',
-            ),
+          const SizedBox(height: 16),
           for (final field in fields)
-            ListTile(
-              title: Text(
-                '${field.$1}${field.$2 != field.$3 ? ' · Diferencia' : ''}',
+            Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: palette.surfaceCard,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: field.$2 != field.$3
+                      ? palette.expense.withValues(alpha: 0.45)
+                      : palette.border,
+                ),
               ),
-              subtitle: Text(
-                'Dispositivo: ${field.$2}\nGoogle Sheets: ${field.$3 ?? 'Sin dato'}',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        field.$1,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: palette.textPrimary,
+                        ),
+                      ),
+                      if (field.$2 != field.$3) ...[
+                        const SizedBox(width: 8),
+                        StatusPill(
+                          label: 'Diferencia',
+                          color: palette.onExpenseContainer,
+                          backgroundColor: palette.expenseContainer,
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Dispositivo: ${field.$2}',
+                    style: TextStyle(fontSize: 13, color: palette.textPrimary),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    'Google Sheets: ${field.$3 ?? 'Sin dato'}',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                ],
               ),
             ),
+          const SizedBox(height: 12),
           OutlinedButton(
             onPressed: _busy ? null : () => finish('server'),
             child: Text(
@@ -523,7 +1002,8 @@ class _ConflictPageState extends ConsumerState<ConflictPage> {
                   : 'Conservar Google Sheets',
             ),
           ),
-          if (allowLocal && (server != null || !local.trash))
+          if (allowLocal && (server != null || !local.trash)) ...[
+            const SizedBox(height: 10),
             FilledButton(
               onPressed: _busy ? null : () => finish('local'),
               child: Text(
@@ -532,11 +1012,14 @@ class _ConflictPageState extends ConsumerState<ConflictPage> {
                     : 'Conservar versión local',
               ),
             ),
-          if (canEdit)
+          ],
+          if (canEdit) ...[
+            const SizedBox(height: 6),
             TextButton(
               onPressed: _busy ? null : () => finish('edit'),
               child: const Text('Editar y resolver'),
             ),
+          ],
         ],
       ),
     );
