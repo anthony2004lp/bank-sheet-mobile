@@ -4,6 +4,7 @@
 
 | Método | Ruta en `/api/v1` | Datos |
 |---|---|---|
+| GET | `/diagnostico` | Diagnóstico autenticado: fuente de credencial, variables clave, acceso a Google y pestañas; no devuelve secretos ni datos financieros |
 | GET | `/movimientos` | `fecha_desde`, `fecha_hasta`, `tipo`, `categoria`, `q`, `limit` y `offset` opcionales |
 | GET | `/movimientos/{id}` | UUID v4 del movimiento activo |
 | POST | `/movimientos` | UUID v4 de entidad y operación, fecha ISO, tipo, categoría, importe decimal en texto y descripción opcional |
@@ -22,4 +23,10 @@ Tras una interrupción de resultado incierto, envía el mismo UUID con `X-BSM-Re
 
 Con un mapeo de desactivación en fila, el movimiento conserva sus importes y su posición en Sheets. Los totales confirmados lo excluyen y la respuesta incluye `created_at`, `updated_at` o `deleted_at` según las acciones registradas. Restaurar conserva la última fecha de desactivación. Un registro histórico puede tener `fecha: null` y `periodo` contable cuando el libro carece de día exacto. Sigue contando en el balance general y en los totales por periodo. Los filtros por fechas exactas requieren fecha.
 
-Las mutaciones devuelven `ok`, `operation_id`, `movimiento`, `revision` y `replay`. Alta devuelve 201 si aplica y 200 si es repetición. Los errores contienen `error.code`, `error.message`, `error.request_id` y `error.details`. Se distinguen credencial inválida, validación, conflicto, cuotas, acceso a Google y preparación del esquema. `Retry-After` indica espera cuando está disponible.
+Las mutaciones devuelven `ok`, `operation_id`, `movimiento`, `revision` y `replay`. Alta devuelve 201 si aplica y 200 si es repetición. Los errores contienen `error.code`, `error.message`, `error.request_id` y `error.details`. Se distinguen credencial inválida (`invalid_key`, `auth_unconfigured`), validación, conflicto, cuotas (`rate_limit`, `google_quota`), acceso a Google y preparación del esquema. `Retry-After` indica espera cuando está disponible.
+
+`GET /api/v1/diagnostico` requiere `X-API-Key` y siempre responde 200 con `ok`, `configuration`, `google` y `error`. Permite separar configuración del servidor, autenticación con Google, permisos sobre el libro, pestañas faltantes, estructura del mapeo y escrituras deshabilitadas sin exponer `GOOGLE_CREDS_JSON`, rutas privadas, tokens, `SPREADSHEET_ID` ni contenido del libro.
+
+Códigos específicos de Google y configuración: `google_unconfigured` (falta `SPREADSHEET_ID` o credencial; `details.reason` indica cuál), `google_credentials_invalid` (JSON o archivo de credencial inválido), `google_auth` (Google rechazó la autenticación de la cuenta de servicio), `google_permission` (la cuenta no tiene permiso Editor sobre el libro), `google_api_disabled` (API de Google Sheets deshabilitada), `google_spreadsheet_not_found` (libro inexistente o inaccesible), `google_sheet_missing` (pestaña requerida ausente; `details.missing`), `google_read_error` / `google_write_error` (lectura u operación rechazada sobre rangos configurados), `google_unavailable` (conectividad o error temporal de Google) y `google_quota` (límite de solicitudes). El código legado `google_access` se conserva en la app para respuestas de servidores anteriores.
+
+Si `GOOGLE_CREDS_JSON` tiene contenido, el servidor la usa con prioridad sobre `GOOGLE_CREDS_PATH`. Un valor vacío o solo con espacios equivale a ausente.
