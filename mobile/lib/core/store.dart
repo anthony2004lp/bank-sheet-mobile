@@ -21,6 +21,7 @@ class QueueItem {
     : id = row.read('id'),
       entity = row.read('entity'),
       kind = OperationKind.values.byName(row.read('kind')),
+      bookScope = row.readNullable<String>('book_scope'),
       payload = decodeMap(row.read('payload')),
       base = decodeOptionalMap(row.readNullable<String>('base')),
       depends = row.readNullable('depends'),
@@ -31,6 +32,7 @@ class QueueItem {
       uncertain = row.read<int>('uncertain') == 1,
       sequence = row.read('seq');
   final String id, entity, state;
+  final String? bookScope;
   final OperationKind kind;
   final Json payload;
   final Json? base;
@@ -95,7 +97,7 @@ class LocalStore extends GeneratedDatabase {
   );
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
   @override
   Iterable<TableInfo<Table, dynamic>> get allTables => const [];
 
@@ -105,16 +107,25 @@ class LocalStore extends GeneratedDatabase {
       await _v1();
       await _v2();
       await _v3();
+      await _v4();
     },
     onUpgrade: (_, from, to) async {
       if (from < 2) await _v2();
       if (from < 3) await _v3();
+      if (from < 4) await _v4();
     },
   );
 
   Future<void> _v3() => customStatement(
     'ALTER TABLE outbox ADD COLUMN uncertain INTEGER NOT NULL DEFAULT 0',
   );
+
+  Future<void> _v4() async {
+    await customStatement('ALTER TABLE outbox ADD COLUMN book_scope TEXT');
+    await customStatement(
+      "UPDATE outbox SET book_scope=(SELECT value FROM sync_meta WHERE key='book_scope') WHERE book_scope IS NULL",
+    );
+  }
 
   Future<void> _v1() async {
     for (final sql in [
@@ -257,7 +268,8 @@ class LocalStore extends GeneratedDatabase {
 
   Future<void> enqueue(OperationKind kind, Movement item, [Json? changes]) =>
       transaction(() async {
-        if ((await metadata())['book_scope'] == null) {
+        final scope = (await metadata())['book_scope'];
+        if (scope == null) {
           throw StateError('Conecta el libro antes de registrar movimientos.');
         }
         if (!item.editable) {
@@ -275,6 +287,7 @@ class LocalStore extends GeneratedDatabase {
         await _insert(
           kind,
           item.key,
+          scope,
           payload,
           kind == OperationKind.create ? null : item.json,
           existing.isEmpty ? null : existing.last.id,
@@ -284,15 +297,17 @@ class LocalStore extends GeneratedDatabase {
   Future<void> _insert(
     OperationKind kind,
     String key,
+    String bookScope,
     Json payload,
     Json? base,
     String? depends,
   ) => customStatement(
-    "INSERT INTO outbox(id,entity,kind,payload,base,depends,state,created) VALUES (?,?,?,?,?,?,'pending',?)",
+    "INSERT INTO outbox(id,entity,kind,book_scope,payload,base,depends,state,created) VALUES (?,?,?,?,?,?,?,'pending',?)",
     [
       _uuid.v4(),
       key,
       kind.name,
+      bookScope,
       jsonEncode(payload),
       base == null ? null : jsonEncode(base),
       depends,
@@ -443,6 +458,10 @@ class LocalStore extends GeneratedDatabase {
 
   Future<void> resolve(QueueItem op, Conflict conflict, Movement desired) =>
       transaction(() async {
+        final scope = op.bookScope;
+        if (scope == null) {
+          throw StateError('La operación no tiene alcance de libro.');
+        }
         final current = (await queue()).where(
           (x) => x.id == op.id && x.state == 'conflict',
         );
@@ -463,6 +482,7 @@ class LocalStore extends GeneratedDatabase {
           await _insert(
             OperationKind.create,
             key,
+            scope,
             {...desired.json, 'id': key, 'local_key': key, 'estado': 'activo'},
             null,
             null,
@@ -471,6 +491,7 @@ class LocalStore extends GeneratedDatabase {
           await _insert(
             desired.trash ? OperationKind.delete : OperationKind.restore,
             server.key,
+            scope,
             {},
             server.json,
             null,
@@ -479,6 +500,7 @@ class LocalStore extends GeneratedDatabase {
           await _insert(
             OperationKind.update,
             server.key,
+            scope,
             desired.fields,
             server.json,
             null,

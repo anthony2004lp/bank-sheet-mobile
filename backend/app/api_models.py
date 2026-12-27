@@ -73,6 +73,7 @@ class StatusResponse(BaseModel):
     ready: bool
     schema_version: str
     book_scope: str
+    bsm_mode: Literal["test", "production"]
     writes_enabled: bool
     maintenance_enabled: bool
     max_description: int

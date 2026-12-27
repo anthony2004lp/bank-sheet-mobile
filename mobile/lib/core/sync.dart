@@ -368,6 +368,12 @@ class SyncCoordinator {
             .where((item) => item.id == initial.id)
             .firstOrNull;
         if (current == null) continue;
+        if (current.bookScope != scope) {
+          await store.fail(current, 'attention', 'different_book', 0, owner);
+          seen.add(current.entity);
+          result = 'different_book';
+          break;
+        }
         if (current.depends != null ||
             !{'pending', 'retry', 'sending'}.contains(current.state) ||
             (current.state == 'retry' &&
