@@ -14,9 +14,12 @@ void backgroundDispatcher() {
   Workmanager().executeTask((task, input) async {
     final store = LocalStore.open();
     try {
+      const credentials = CredentialsStore();
       final meta = await store.metadata();
-      if (meta['automatic'] != 'false') {
-        await SyncCoordinator(store, const CredentialsStore()).run();
+      if (meta['automatic'] != 'false' &&
+          await credentials.isActive() &&
+          await credentials.read() != null) {
+        await SyncCoordinator(store, credentials).run();
       }
       return true;
     } catch (_) {

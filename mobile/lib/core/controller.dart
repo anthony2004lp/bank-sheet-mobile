@@ -26,12 +26,15 @@ class LedgerController extends ChangeNotifier {
   final SyncCoordinator coordinator;
   CacheView? cache;
   Connection? connection;
+  bool active = false;
   String? status, loadingError;
   bool syncing = false;
   bool initialized = false;
   bool _disposed = false;
   Timer? _timer;
   StreamSubscription<List<ConnectivityResult>>? _connectivity;
+
+  bool get connected => connection != null && active;
 
   ThemeMode get theme =>
       ThemeMode.values
@@ -46,24 +49,30 @@ class LedgerController extends ChangeNotifier {
     try {
       await reload();
       connection = await credentials.read();
+      active = connection != null && await credentials.isActive();
     } catch (_) {
+      connection = null;
+      active = false;
       status = 'configuration';
     } finally {
       initialized = true;
       _notify();
     }
     _connectivity = Connectivity().onConnectivityChanged.listen((results) {
-      if (automatic && results.any((r) => r != ConnectivityResult.none)) {
+      if (automatic &&
+          connected &&
+          results.any((r) => r != ConnectivityResult.none)) {
         unawaited(sync());
       }
     }, onError: (Object _) {});
     _timer = Timer.periodic(const Duration(seconds: 90), (_) {
       if (automatic &&
+          connected &&
           WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
         unawaited(sync());
       }
     });
-    if (automatic && connection != null) unawaited(sync());
+    if (automatic && connected) unawaited(sync());
   }
 
   Future<void> reload() async {
@@ -77,15 +86,25 @@ class LedgerController extends ChangeNotifier {
   }
 
   Future<String> sync({bool normalize = false}) async {
+    if (!connected) return 'configuration';
     if (syncing) return 'sync_busy';
     syncing = true;
     _notify();
     try {
-      return status = await coordinator.run(
+      final code = await coordinator.run(
         onChange: () => unawaited(reload()),
         normalize: normalize,
       );
+      if (!connected) {
+        status = null;
+        return 'configuration';
+      }
+      return status = code;
     } catch (_) {
+      if (!connected) {
+        status = null;
+        return 'configuration';
+      }
       return status = 'local_error';
     } finally {
       syncing = false;
@@ -93,19 +112,30 @@ class LedgerController extends ChangeNotifier {
     }
   }
 
-  Future<void> configure(String url, String key) async {
+  Future<String> configure(String url, String key) async {
+    final trimmedUrl = url.trim();
     final sameUrl =
         connection != null &&
-        connection!.url == url.trim().replaceFirst(RegExp(r'/$'), '');
+        connection!.url == trimmedUrl.replaceFirst(RegExp(r'/$'), '');
     final next = Connection.parse(
-      url,
+      trimmedUrl,
       key.trim().isEmpty && sameUrl ? connection!.key : key,
     );
     await credentials.save(next);
+    await credentials.setActive(true);
+    await store.meta('remote_retry_at', '0');
     connection = next;
+    active = true;
     status = null;
     _notify();
-    unawaited(sync());
+    return sync();
+  }
+
+  Future<void> disconnect() async {
+    await credentials.setActive(false);
+    active = false;
+    status = null;
+    _notify();
   }
 
   Future<void> preference(String key, String value) async {
