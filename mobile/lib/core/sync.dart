@@ -10,30 +10,24 @@ import 'package:uuid/uuid.dart';
 import 'movement.dart';
 import 'store.dart';
 
+const productionOrigin = 'https://bank-sheet-mobile.onrender.com';
+
 class Connection {
   Connection(this.url, this.key);
   final String url, key;
 
   factory Connection.parse(String raw, String key) {
     final uri = Uri.tryParse(raw.trim());
-    final host = uri?.host ?? '';
-    final private =
-        host == 'localhost' ||
-        host == '::1' ||
-        RegExp(
-              r'^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)',
-            ).hasMatch(host) &&
-            InternetAddress.tryParse(host) != null;
     if (uri == null ||
-        host.isEmpty ||
+        uri.scheme != 'https' ||
+        uri.host != 'bank-sheet-mobile.onrender.com' ||
+        uri.origin != productionOrigin ||
         uri.authority.contains('@') ||
         uri.hasQuery ||
         uri.hasFragment ||
-        !{'', '/'}.contains(uri.path) ||
-        (uri.scheme != 'https' &&
-            !(kDebugMode && private && uri.scheme == 'http'))) {
+        !{'', '/'}.contains(uri.path)) {
       throw const FormatException(
-        'Ingresa la URL HTTPS del servidor, sin ruta.',
+        'Ingresa la URL HTTPS de producción de Render, sin ruta.',
       );
     }
     final trimmed = key.trim();
@@ -95,7 +89,8 @@ String syncMessage(String? code) => switch (code) {
     'El servidor no está disponible temporalmente. Inténtalo de nuevo en unos minutos.',
   'request_failed' => 'El servidor devolvió un error inesperado.',
   'http_error' => 'La operación no está disponible en el servidor.',
-  'local_error' => 'No se pudo completar la sincronización. Inténtalo de nuevo.',
+  'local_error' =>
+    'No se pudo completar la sincronización. Inténtalo de nuevo.',
   'invalid_snapshot' || 'snapshot_limit' =>
     'La respuesta del servidor no tiene el formato esperado. Se conservó la última foto completa.',
   'invalid_key' =>

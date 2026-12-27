@@ -45,4 +45,4 @@ flutter pub get
 flutter build apk --release
 ```
 
-Una compilación firmada genera habitualmente `mobile/build/app/outputs/flutter-apk/app-release.apk`. Tras autorización, instala en un dispositivo de validación con `adb install -r build/app/outputs/flutter-apk/app-release.apk` y configura la URL pública y la clave desde la app. [Firma y distribución Android con Flutter](https://docs.flutter.dev/deployment/android)
+Una compilación firmada genera habitualmente `mobile/build/app/outputs/flutter-apk/app-release.apk`. Tras autorización, instala en un dispositivo de validación con `adb install -r build/app/outputs/flutter-apk/app-release.apk` y configura la URL HTTPS exacta `https://bank-sheet-mobile.onrender.com` y la clave desde la app. La app rechaza otros orígenes y HTTP, incluso en compilaciones de desarrollo. [Firma y distribución Android con Flutter](https://docs.flutter.dev/deployment/android)
