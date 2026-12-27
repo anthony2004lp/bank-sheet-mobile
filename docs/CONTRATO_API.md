@@ -1,6 +1,6 @@
 # Contrato REST v1
 
-`GET /health` confirma que el proceso está disponible. `GET /api/v1/status` comprueba preparación, huella y alcance del libro. Las rutas v1 requieren `X-API-Key`. La aplicación usa `X-BSM-Book` con el alcance recibido para que un cambio de libro en el mismo servidor rechace solicitudes posteriores. Swagger y OpenAPI se habilitan en desarrollo bajo la misma cabecera. Para acceder con navegador, usa un cliente de desarrollo que adjunte esa cabecera a la documentación y su JSON.
+`GET /health` confirma que el proceso está disponible. `GET /api/v1/status` comprueba preparación, huella, modo (`bsm_mode`) y alcance del libro. Las rutas v1 requieren `X-API-Key`. La aplicación usa `X-BSM-Book` con el alcance recibido para que un cambio de libro en el mismo servidor rechace solicitudes posteriores. Swagger y OpenAPI se habilitan en desarrollo bajo la misma cabecera. Para acceder con navegador, usa un cliente de desarrollo que adjunte esa cabecera a la documentación y su JSON.
 
 | Método | Ruta en `/api/v1` | Datos |
 |---|---|---|
