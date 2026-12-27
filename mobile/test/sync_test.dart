@@ -214,4 +214,31 @@ void main() {
     expect(api.operations, isEmpty);
     expect((await store.queue()).single.entity, fixture.item.key);
   });
+
+  test(
+    'Una operación conserva su libro y no cruza al servidor nuevo',
+    () async {
+      final store = LocalStore(NativeDatabase.memory());
+      addTearDown(store.close);
+      await store.meta('book_scope', 'original');
+      await store.enqueue(OperationKind.create, fixture.item);
+      final queued = (await store.queue()).single;
+      expect(queued.bookScope, 'original');
+
+      await store.meta('book_scope', 'test');
+      final api = FakeApi(scope: 'test');
+      final sync = SyncCoordinator(
+        store,
+        FakeCredentials(),
+        connect: (_) => api,
+      );
+      expect(await sync.run(), 'different_book');
+      expect(api.operations, isEmpty);
+      final protected = (await store.queue()).single;
+      expect(protected.id, queued.id);
+      expect(protected.bookScope, 'original');
+      expect(protected.state, 'attention');
+      expect(protected.error, 'different_book');
+    },
+  );
 }

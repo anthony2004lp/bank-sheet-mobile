@@ -2,8 +2,28 @@ import 'dart:io';
 
 import 'package:banksheetmobile/core/movement.dart';
 import 'package:banksheetmobile/core/store.dart';
+import 'package:drift/drift.dart' show MigrationStrategy;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+class V3Store extends LocalStore {
+  V3Store(super.executor);
+
+  @override
+  int get schemaVersion => 3;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (_) async {
+      await customStatement(
+        'CREATE TABLE outbox(seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, entity TEXT NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL, base TEXT, depends TEXT, state TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, due INTEGER NOT NULL DEFAULT 0, error TEXT, created TEXT NOT NULL, uncertain INTEGER NOT NULL DEFAULT 0)',
+      );
+      await customStatement(
+        'CREATE TABLE sync_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)',
+      );
+    },
+  );
+}
 
 const item = Movement(
   key: 'de24656c-e391-4b49-b78d-b76bf1ea2fac',
@@ -92,4 +112,33 @@ void main() {
       expect((await store.view()).projected.single.description, 'Otro texto');
     },
   );
+
+  test('Una operación nueva conserva el alcance de libro', () async {
+    final store = LocalStore(NativeDatabase.memory());
+    addTearDown(store.close);
+    await store.meta('book_scope', 'fixture');
+    await store.enqueue(OperationKind.create, item);
+    final queued = (await store.queue()).single;
+    expect(queued.bookScope, 'fixture');
+    expect(queued.id, isNotEmpty);
+    expect(queued.revision, isNull);
+  });
+
+  test('La migración conserva el alcance de operaciones v3', () async {
+    final directory = await Directory.systemTemp.createTemp('bsm-migration');
+    addTearDown(() => directory.delete(recursive: true));
+    final database = File('${directory.path}/bsm.sqlite');
+    final v3 = V3Store(NativeDatabase(database));
+    await v3.meta('book_scope', 'original');
+    await v3.customStatement(
+      "INSERT INTO outbox(id,entity,kind,payload,state,created) VALUES ('operation','entity','create','{}','pending','2026-01-01T00:00:00Z')",
+    );
+    await v3.close();
+
+    final store = LocalStore(NativeDatabase(database));
+    addTearDown(store.close);
+    final queued = (await store.queue()).single;
+    expect(queued.id, 'operation');
+    expect(queued.bookScope, 'original');
+  });
 }
