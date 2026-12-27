@@ -13,7 +13,7 @@ from starlette.exceptions import HTTPException
 from .api_models import (CatalogResponse, MovementPage, MovementResponse, MutationResponse,
                          PageResponse, SnapshotResponse, StatusResponse, SummaryResponse)
 from .config import Settings
-from .domain import FIELDS, REVISION, Create, Kind, Patch, Problem, Version, digest, select, summary
+from .domain import FIELDS, REVISION, Create, Kind, Patch, Problem, Version, select, summary
 from .security import error_response, install_security
 from .service import Ledger
 from .sheets import LOCK, Sheets, clean_setting, google_credential_source
@@ -21,7 +21,7 @@ from .sheets import LOCK, Sheets, clean_setting, google_credential_source
 
 def make_app(settings=None, repository=None):
     settings = settings or Settings()
-    scope = digest([settings.spreadsheet_id, settings.sheet_name])
+    scope = settings.book_scope
     debug_docs = settings.app_env == "development"
     app = FastAPI(title="BankSheetMobile", version="1.0.0",
                   docs_url="/docs" if debug_docs else None,
@@ -79,6 +79,7 @@ def make_app(settings=None, repository=None):
             "writes_enabled": settings.writes_enabled,
             "maintenance_enabled": settings.allow_schema_maintenance,
             "environment": settings.app_env,
+            "bsm_mode": settings.bsm_mode,
         }
         result = {
             "ok": False,
@@ -117,6 +118,7 @@ def make_app(settings=None, repository=None):
         current = state()
         return {"ready": True, "schema_version": current.fingerprint,
                 "book_scope": scope,
+                "bsm_mode": settings.bsm_mode,
                 "writes_enabled": settings.writes_enabled,
                 "maintenance_enabled": settings.allow_schema_maintenance,
                 "max_description": settings.max_description,
