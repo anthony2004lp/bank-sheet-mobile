@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     sheet_mapping_path: str = "mapping.local.json"
     writes_enabled: bool = False
     allow_schema_maintenance: bool = False
+    operations_sheet_name: str = ""
     google_timeout_seconds: int = Field(20, ge=2, le=60)
     max_rows: int = Field(5000, ge=1, le=20000)
     max_description: int = Field(500, ge=1, le=2000)

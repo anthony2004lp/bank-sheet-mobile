@@ -37,3 +37,24 @@ Los fixtures de Python inyectan un adaptador en el proceso de prueba. Las prueba
 | P17 | Dry-run, huella de aplicación, repetición de migración, conservación de la cola en actualización SQLite y restauración de la copia |
 
 Registra cada caso como aprobado, fallido, bloqueado o pendiente, con el entorno, el comando y evidencia sin credenciales. Para los casos manuales, conserva únicamente datos sintéticos en capturas y comparaciones.
+
+## Pruebas automatizadas A-01
+
+La suite `backend/tests/test_operations.py` cubre:
+
+| Caso | Comprobación |
+|---|---|
+| A01-01 | `DELETE` antiguo después de `RESTORE`: replay original, cero lote nuevo y estado activo posterior intacto |
+| A01-02 | `RESTORE` antiguo después de `DELETE`: replay original, cero lote nuevo y estado papelera posterior intacto |
+| A01-03/04 | Repetición inmediata de `DELETE` y `RESTORE` |
+| A01-05/06 | Repetición inmediata de `CREATE` y `UPDATE`, incluida una actualización anterior |
+| A01-07 | Reutilización del UUID con otro movimiento, acción o revisión: `409 operation_reused`/`operation_mismatch` |
+| A01-08 | Nueva instancia de `Sheets`/`Ledger` sobre el mismo proveedor sintético: replay persistente |
+| A01-09 | Dos solicitudes concurrentes con el mismo UUID: comportamiento del bloqueo local de una instancia, sin afirmar garantía distribuida |
+| A01-10 | Timeout después de aplicar: reconciliación posterior por UUID y cero lote nuevo |
+| A01-11/12 | Conflictos de revisión y estado: cero registro y cero lote nuevo |
+| A01-13 | Pestaña ausente: lecturas disponibles y escrituras cerradas con `operations_unprepared` |
+| A01-14 | Encabezado o contenido persistente alterado: rechazo cerrado |
+| A01-15 | Respuesta REST de replay antiguo después de una operación posterior |
+
+Los casos 1 y 2 deben comprobar además el número de lotes y el contenido de los lotes enviados al proveedor sintético. El caso 9 solo demuestra serialización dentro de una instancia. La garantía distribuida sigue pendiente como A-02.

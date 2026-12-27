@@ -4,7 +4,7 @@ from pydantic import ValidationError
 
 from .domain import (ACTIVE_LABEL, DELETED_COL, FIELDS, INACTIVE_LABEL, STATUS_COL,
                      Fields, HistoricalFields, Problem, digest, movement, now)
-from .sheets import LOCK, WRITABLE_CELL, blocked, typed, update
+from .sheets import LOCK, WRITABLE_CELL, Operation, blocked, typed, update
 
 
 class Ledger:
@@ -20,8 +20,18 @@ class Ledger:
         token = f"{operation}:{fingerprint}"
         with LOCK:
             repo.require_metadata()
-            state = repo.read()
+            state = repo.read(operations=True)
             row = state.find(identity)
+            recorded = (state.operations or {}).get(operation)
+            if recorded is not None:
+                if recorded.entity_id != identity:
+                    raise Problem(409, "operation_reused",
+                                  "El identificador de operación pertenece a otro movimiento.")
+                if (recorded.action != action or recorded.request_hash != fingerprint
+                    or recorded.expected_revision != revision):
+                    raise Problem(409, "operation_mismatch",
+                                  "El identificador de operación ya se usó con contenido distinto.")
+                return self.result(recorded.result_item, operation, True)
             if any(entry.item["id"] != identity and (entry.last_op or "").split(":")[0] == operation
                    for entry in state.active + state.trash):
                 raise Problem(409, "operation_reused", "El identificador de operación pertenece a otro movimiento.")
@@ -50,6 +60,9 @@ class Ledger:
                 not repo.mapping.trash_approved or (not repo.mapping.logical_delete and state.trash_id is None)
             ):
                 raise Problem(503, "trash_disabled", "La estrategia de papelera requiere aprobación.")
+            if state.operations_id is None or state.operations is None:
+                raise Problem(503, "operations_unprepared",
+                              "Prepara la pestaña del registro persistente de operaciones.")
             historical = bool(row and row.item.get("periodo") and row.item["fecha"] is None)
             fields = self.validate({**({k: row.item[k] for k in FIELDS} if row else {}), **changes}, historical)
             if action == "CREATE" or (action == "UPDATE" and any(
@@ -72,6 +85,9 @@ class Ledger:
             desired = movement(identity, fields, target, created, updated, deleted, period)
             token += ":" + desired["revision"]
             requests = self.requests(action, state, row, fields, desired, token)
+            record = Operation(operation, identity, action, fingerprint, revision,
+                               desired["revision"], target, desired, stamp)
+            requests.append(repo.append_operation_request(state.operations_id, record))
             try:
                 repo.google.batch(requests)
             except Problem as exc:
@@ -80,13 +96,19 @@ class Ledger:
                                   retry=exc.retry) from None
                 raise
             try:
-                confirmed = repo.read().find(identity)
+                confirmed_state = repo.read(operations=True)
+                confirmed = confirmed_state.find(identity)
+                recorded = (confirmed_state.operations or {}).get(operation)
             except Problem as exc:
                 raise Problem(503, "mutation_unconfirmed", "No se pudo comprobar el último envío.",
                               retry=exc.retry) from None
             except Exception:
                 raise Problem(503, "mutation_unconfirmed", "No se pudo comprobar el último envío.") from None
-            if not confirmed or confirmed.last_op != token or confirmed.item != desired:
+            if (not confirmed or confirmed.last_op != token or confirmed.item != desired
+                or recorded is None or recorded.entity_id != identity or recorded.action != action
+                or recorded.request_hash != fingerprint or recorded.expected_revision != revision
+                or recorded.result_revision != desired["revision"]
+                or recorded.result_state != target or recorded.result_item != desired):
                 raise Problem(409, "uncertain", "No se pudo confirmar el resultado. Revisa el libro.")
             return self.result(confirmed.item, operation, False)
 

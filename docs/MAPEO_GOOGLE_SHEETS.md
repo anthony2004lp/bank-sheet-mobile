@@ -48,3 +48,40 @@ Si necesitas recuperar la copia, desactiva escrituras y revisa las colas de los 
 El libro de ocho hojas con encabezado de movimientos en la fila 4 dispone de un procedimiento específico, `python -m scripts.prepare_logical_copy`. El dry-run contrasta encabezados, capacidad, fórmulas y dependencias directas de gráficos. Después de revisar el resultado, `--confirm`, `--backup` y `--out` permiten aplicar el plan vigente con mantenimiento habilitado y escrituras normales deshabilitadas. Conserva el respaldo de las celdas afectadas en una ruta privada.
 
 La preparación añade metadatos en L:Q y adapta el impacto, las sumas y los conteos existentes para que `INACTIVO` quede excluido. El mapeo liga las fórmulas revisadas al libro preparado. Los registros manuales con estado vacío siguen activos. Se conservan los periodos existentes, incluidos los registros con mes pero sin día. Al cambiar a otro libro, prepara y concilia el destino por separado antes de habilitar escrituras. La huella del mapa de esta copia no es transferible al original.
+
+## Registro persistente de operaciones
+
+Las escrituras requieren una pestaña técnica adicional, `BSM_Operaciones` por defecto (`OPERATIONS_SHEET_NAME`), para que la idempotencia sobreviva a reinicios y despliegues de Render sin usar almacenamiento efímero. La pestaña es de solo uso del backend: no debe editarse a mano ni reutilizarse como papelera. Cada fila registra una operación aplicada con estas columnas en la fila 1, en este orden exacto:
+
+| Columna | Contenido |
+|---|---|
+| `BSM_OPERATION_ID` | UUID v4 de la operación recibida en `operation_id` o `Idempotency-Key` |
+| `BSM_ENTITY_ID` | UUID v4 del movimiento afectado |
+| `BSM_ACTION` | `CREATE`, `UPDATE`, `DELETE` o `RESTORE` |
+| `BSM_REQUEST_HASH` | SHA-256 de la acción, movimiento, revisión esperada y cambios solicitados |
+| `BSM_EXPECTED_REVISION` | Revisión esperada o vacía en `CREATE` |
+| `BSM_RESULT_REVISION` | Revisión del movimiento resultante |
+| `BSM_RESULT_STATE` | `activo` o `papelera` |
+| `BSM_RESULT_JSON` | Movimiento resultante serializado en JSON compacto |
+| `BSM_RECORDED_AT` | Marca UTC con zona horaria |
+
+El backend añade la fila del registro en el mismo `batchUpdate` atómico que modifica el movimiento, y valida encabezados y filas al leer. Una repetición legítima devuelve el resultado guardado con `replay: true` y no escribe. Un UUID reutilizado con otro movimiento o contenido responde conflicto. Si la pestaña falta, las lecturas siguen funcionando y las escrituras fallan cerradas con `operations_unprepared`.
+
+La atomicidad del lote no sustituye una exclusión mutua distribuida. El bloqueo `RLock` serializa solicitudes dentro del mismo proceso; dos instancias simultáneamente activas pueden leer el mismo estado y competir. No se afirma deduplicación global distribuida. Hasta resolver A-02, despliega un único proceso/worker sobre el mismo libro y evita escribir desde dos servicios simultáneos.
+
+Prepara esta pestaña únicamente en una copia aislada autorizada, nunca en el libro real desde este procedimiento. Requiere `ALLOW_SCHEMA_MAINTENANCE=true`, `WRITES_ENABLED=false`, una versión histórica o copia de respaldo confirmada y un archivo de salida nuevo. Ejecuta primero la preparación de la copia y luego:
+
+```powershell
+python -m scripts.prepare_operations_log --target $env.SPREADSHEET_ID
+# Revisa el informe y confirma la huella con mantenimiento habilitado y escrituras apagadas:
+python -m scripts.prepare_operations_log --target $env.SPREADSHEET_ID --confirm <HUELLA_DRY_RUN> --backup-confirmed --out operaciones.publicadas.local.json
+```
+
+El script crea la hoja (1000 filas, 9 columnas, fila 1 congelada) y escribe los encabezados en un solo lote; no modifica otras celdas. Al añadir la pestaña cambia la estructura del libro, por lo que después hay que revisar y volver a sellar el mapeo de esa copia:
+
+```powershell
+python -m scripts.sheets_admin review --target $env:SPREADSHEET_ID
+python -m scripts.sheets_admin seal --target $env:SPREADSHEET_ID --confirm <HUELLA_ESTRUCTURAL_NUEVA> --out copia.con.operaciones.local.json
+```
+
+Copia el mapeo recién sellado al archivo que use el servidor de la copia y vuelve a desactivar `ALLOW_SCHEMA_MAINTENANCE`. La huella sella la pestaña y sus protecciones; si se elimina, renombra o cambia su encabezado, el servidor falla cerrado. Si la pestaña agota su capacidad de filas, amplía la hoja desde Sheets sin cambiar encabezados y sin borrar filas históricas.

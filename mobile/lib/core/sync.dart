@@ -127,6 +127,8 @@ String syncMessage(String? code) => switch (code) {
     'Google Sheets rechazó la escritura en el libro. Revisa los permisos de la cuenta de servicio.',
   'schema_unprepared' =>
     'El libro no coincide con la estructura esperada. Revisa el mapeo y el esquema en Google Sheets.',
+  'operations_unprepared' =>
+    'El libro no tiene preparado el registro persistente de operaciones. Revisa la pestaña BSM_Operaciones y el mapeo.',
   'writes_disabled' => 'El servidor todavía no permite escrituras.',
   'trash_disabled' => 'La papelera requiere una estrategia aprobada.',
   'maintenance_disabled' => 'El mantenimiento está desactivado en el servidor.',
@@ -140,6 +142,10 @@ String syncMessage(String? code) => switch (code) {
   'duplicate_id' ||
   'restore_slot_used' =>
     'Revisa el resultado en Google Sheets antes de continuar.',
+  'operation_mismatch' =>
+    'El identificador de operación ya se usó con contenido distinto. Revisa el movimiento antes de continuar.',
+  'operation_reused' =>
+    'El identificador de operación ya pertenece a otro movimiento. Revisa la operación antes de continuar.',
   'different_book' =>
     'El servidor apunta a otro libro. Conserva los pendientes y revisa la configuración.',
   'configuration' => 'Configura la conexión en Ajustes.',
