@@ -405,6 +405,19 @@ class Sheets:
         s, m = self.settings, self.mapping
         meta = self.google.metadata()
         sheets = {p["properties"]["title"]: p for p in meta["sheets"]}
+        missing = []
+        if s.sheet_name not in sheets:
+            missing.append("movimientos")
+        if m.catalog and s.catalog_sheet_name not in sheets:
+            missing.append("catalogos")
+        if m.trash_approved and not m.logical_delete and s.trash_sheet_name not in sheets:
+            missing.append("papelera")
+        if any(guard.sheet not in sheets for guard in m.formula_guards):
+            missing.append("resumen_formulas")
+        if missing:
+            raise Problem(503, "google_sheet_missing",
+                          "No existe una pestaña necesaria en el libro de Google Sheets.",
+                          {"missing": missing})
         active = sheets.get(s.sheet_name, {}).get("properties", {})
         active_rows = active.get("gridProperties", {}).get("rowCount", 0)
         active_width = active.get("gridProperties", {}).get("columnCount", 0)
@@ -429,15 +442,13 @@ class Sheets:
         for row in sorted(set(m.boundary_rows) - {m.template_row, m.header_row}):
             ranges.append(f"{prefix}A{row}:{end}{row}")
         if m.catalog:
-            if s.catalog_sheet_name not in sheets:
-                raise blocked("No se encontró la hoja de catálogos.")
             ranges.append(quoted(s.catalog_sheet_name) + m.catalog.range)
         if trash:
             if trash_size > s.max_rows + 2:
                 raise blocked("La papelera excede el límite configurado.")
             ranges.append(f"{quoted(s.trash_sheet_name)}A1:A{trash_size}")
         for guard in m.formula_guards:
-            if guard.sheet not in sheets or guard.sheet in {s.sheet_name, s.catalog_sheet_name, s.trash_sheet_name}:
+            if guard.sheet in {s.sheet_name, s.catalog_sheet_name, s.trash_sheet_name}:
                 raise blocked("La protección de fórmulas debe referirse a una hoja de resumen existente.")
             ranges.append(quoted(guard.sheet) + guard.range)
         result = self.google.grids(ranges)
@@ -492,6 +503,43 @@ class Sheets:
             "trash_id": trash["sheetId"] if trash else None,
         }
         return grid, result, trash, digest(structural)
+
+    def diagnose(self):
+        s, m = self.settings, self.mapping
+        meta = self.google.metadata()
+        sheets = {p["properties"]["title"]: p for p in meta.get("sheets", [])}
+        checks = {
+            "authenticated": True,
+            "spreadsheet_accessible": True,
+            "sheets": {
+                "movimientos": s.sheet_name in sheets,
+                "catalogos": s.catalog_sheet_name in sheets,
+                "papelera": s.trash_sheet_name in sheets,
+            },
+            "formula_sheets_present": all(guard.sheet in sheets for guard in m.formula_guards),
+            "structure_ready": None,
+        }
+        required = []
+        if s.sheet_name not in sheets:
+            required.append("movimientos")
+        if m.catalog and s.catalog_sheet_name not in sheets:
+            required.append("catalogos")
+        if m.trash_approved and not m.logical_delete and s.trash_sheet_name not in sheets:
+            required.append("papelera")
+        if not checks["formula_sheets_present"]:
+            required.append("resumen_formulas")
+        if required:
+            return {"ok": False, "error_code": "google_sheet_missing",
+                    "error_message": "No existe una pestaña necesaria en el libro de Google Sheets.",
+                    "checks": checks, "details": {"missing": required}}
+        try:
+            self.read()
+        except Problem as exc:
+            return {"ok": False, "error_code": exc.code, "error_message": exc.message,
+                    "checks": checks, "details": exc.details}
+        checks["structure_ready"] = True
+        return {"ok": True, "error_code": None, "error_message": None,
+                "checks": checks, "details": None}
 
     def decode(self, original, number):
         m = self.mapping

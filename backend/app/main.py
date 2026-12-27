@@ -1,5 +1,6 @@
 import json
 from datetime import date
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request, Response, Security
@@ -15,7 +16,7 @@ from .config import Settings
 from .domain import FIELDS, REVISION, Create, Kind, Patch, Problem, Version, digest, select, summary
 from .security import error_response, install_security
 from .service import Ledger
-from .sheets import LOCK, Sheets
+from .sheets import LOCK, Sheets, clean_setting, google_credential_source
 
 
 def make_app(settings=None, repository=None):
@@ -66,6 +67,50 @@ def make_app(settings=None, repository=None):
 
     router = APIRouter(prefix="/api/v1", dependencies=[
         Security(APIKeyHeader(name="X-API-Key", auto_error=False)), Depends(check_book)])
+
+    @router.get("/diagnostico")
+    def diagnostico():
+        secret = settings.app_api_key.get_secret_value() if settings.app_api_key else ""
+        configuration = {
+            "api_key_configured": len(secret) >= 32,
+            "spreadsheet_id_configured": bool(clean_setting(settings.spreadsheet_id)),
+            "google_credentials_source": google_credential_source(settings),
+            "mapping_file_present": Path(settings.sheet_mapping_path).is_file(),
+            "writes_enabled": settings.writes_enabled,
+            "maintenance_enabled": settings.allow_schema_maintenance,
+            "environment": settings.app_env,
+        }
+        result = {
+            "ok": False,
+            "configuration": configuration,
+            "google": {
+                "authenticated": None,
+                "spreadsheet_accessible": None,
+                "sheets": None,
+                "formula_sheets_present": None,
+                "structure_ready": None,
+            },
+            "error": None,
+        }
+        try:
+            checks = repo().diagnose()
+        except Problem as exc:
+            result["error"] = {"code": exc.code, "message": exc.message, "details": exc.details}
+            return result
+        except Exception:
+            result["error"] = {"code": "internal",
+                               "message": "No se pudo completar el diagnóstico del servidor."}
+            return result
+        configuration["mapping_configured"] = True
+        result["google"] = checks["checks"]
+        if checks["ok"]:
+            result["ok"] = True
+        else:
+            error = {"code": checks["error_code"], "message": checks["error_message"]}
+            if checks.get("details") is not None:
+                error["details"] = checks["details"]
+            result["error"] = error
+        return result
 
     @router.get("/status", response_model=StatusResponse)
     def status():
