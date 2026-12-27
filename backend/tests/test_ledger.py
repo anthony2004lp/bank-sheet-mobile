@@ -39,11 +39,15 @@ def test_insert_uses_template_and_literal_text(repository):
 
 def test_edit_only_changes_mapped_cells_and_preserves_formulas(repository):
     before = deepcopy(repository.google.active[3])
+    active_rows = len(repository.google.active)
     row = repository.read().find(IDENTITY)
     Ledger(repository).apply("UPDATE", IDENTITY, OPERATION, row.item["revision"], {"monto": "31.20"})
     after = repository.google.active[3]
+    assert len(repository.google.active) == active_rows
     assert after[3]["userEnteredValue"]["numberValue"] == 31.2
     assert [after[c] for c in (0, 1, 2, 4, 5, 6, 7)] == [before[c] for c in (0, 1, 2, 4, 5, 6, 7)]
+    assert after[repository.mapping.headers.index("BSM_ID")] == before[
+        repository.mapping.headers.index("BSM_ID")]
 
 
 def test_reconciliation_confirms_only_when_there_is_evidence(repository):

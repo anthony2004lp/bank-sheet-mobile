@@ -24,6 +24,18 @@ from .domain import (ACTIVE_LABEL, DELETED_COL, FIELDS, INACTIVE_LABEL, LOGICAL_
 log = logging.getLogger("banksheetmobile")
 EPOCH = date(1899, 12, 30)
 TRASH_HEADER = "BSM_ARCHIVE_V1"
+OPERATIONS_HEADERS = (
+    "BSM_OPERATION_ID",
+    "BSM_ENTITY_ID",
+    "BSM_ACTION",
+    "BSM_REQUEST_HASH",
+    "BSM_EXPECTED_REVISION",
+    "BSM_RESULT_REVISION",
+    "BSM_RESULT_STATE",
+    "BSM_RESULT_JSON",
+    "BSM_RECORDED_AT",
+)
+OPERATIONS_ACTIONS = {"CREATE", "UPDATE", "DELETE", "RESTORE"}
 LOCK = RLock()
 CELL_FIELDS = "userEnteredValue,effectiveValue,userEnteredFormat,dataValidation,note,textFormatRuns"
 WRITABLE_CELL = ("userEnteredValue", "userEnteredFormat", "dataValidation", "note", "textFormatRuns")
@@ -366,6 +378,19 @@ class Row:
 
 
 @dataclass
+class Operation:
+    operation_id: str
+    entity_id: str
+    action: str
+    request_hash: str
+    expected_revision: str | None
+    result_revision: str
+    result_state: str
+    result_item: dict
+    recorded_at: str
+
+
+@dataclass
 class State:
     active: list[Row]
     trash: list[Row]
@@ -375,6 +400,9 @@ class State:
     trash_id: int | None
     trash_free: int | None
     precomputed: dict[int, set[str]]
+    operations_id: int | None = None
+    operations_available: bool = False
+    operations: dict[str, Operation] | None = None
 
     def find(self, identity):
         return next((row for row in self.active + self.trash if row.item["id"] == identity), None)
@@ -392,8 +420,9 @@ class State:
 class Sheets:
     def __init__(self, settings, google=None, mapping=None):
         self.settings = settings
-        if len({settings.sheet_name, settings.catalog_sheet_name, settings.trash_sheet_name}) != 3:
-            raise blocked("Las hojas activas, catálogo y papelera deben ser distintas.")
+        if len({settings.sheet_name, settings.catalog_sheet_name, settings.trash_sheet_name,
+                settings.operations_sheet_name}) != 4:
+            raise blocked("Las hojas activas, catálogo, papelera y operaciones deben ser distintas.")
         self.google = google or Google(settings)
         try:
             self.mapping = mapping or Mapping.model_validate_json(
@@ -401,7 +430,7 @@ class Sheets:
         except (OSError, ValueError):
             raise blocked("Configura un mapeo revisado del libro.") from None
 
-    def grids(self):
+    def grids(self, operations=False):
         s, m = self.settings, self.mapping
         meta = self.google.metadata()
         sheets = {p["properties"]["title"]: p for p in meta["sheets"]}
@@ -428,6 +457,13 @@ class Sheets:
             raise blocked("La región de movimientos no coincide con el mapeo o excede el límite.")
         trash = sheets.get(s.trash_sheet_name, {}).get("properties")
         trash_size = trash["gridProperties"]["rowCount"] if trash else 0
+        operations_sheet = sheets.get(s.operations_sheet_name, {}).get("properties")
+        if operations_sheet is not None:
+            ops_grid = operations_sheet.get("gridProperties", {})
+            if (operations_sheet.get("sheetType", "GRID") != "GRID"
+                or ops_grid.get("rowCount", 0) < 1
+                or ops_grid.get("columnCount", 0) < len(OPERATIONS_HEADERS)):
+                raise blocked("La pestaña del registro de operaciones no tiene la estructura preparada.")
         prefix, end = quoted(s.sheet_name), a1(len(m.headers) - 1)
         ranges = [f"{prefix}A{m.header_row}:{end}{m.header_row}",
                   f"{prefix}A{m.first_row}:{end}{m.last_row}"]
@@ -447,17 +483,32 @@ class Sheets:
             if trash_size > s.max_rows + 2:
                 raise blocked("La papelera excede el límite configurado.")
             ranges.append(f"{quoted(s.trash_sheet_name)}A1:A{trash_size}")
+        if operations_sheet is not None:
+            width = a1(len(OPERATIONS_HEADERS) - 1)
+            if operations:
+                ranges.append(f"{quoted(s.operations_sheet_name)}A1:{width}{operations_sheet['gridProperties']['rowCount']}")
+            else:
+                ranges.append(quoted(s.operations_sheet_name) + f"A1:{width}1")
         for guard in m.formula_guards:
-            if guard.sheet in {s.sheet_name, s.catalog_sheet_name, s.trash_sheet_name}:
+            if guard.sheet in {s.sheet_name, s.catalog_sheet_name, s.trash_sheet_name,
+                               s.operations_sheet_name}:
                 raise blocked("La protección de fórmulas debe referirse a una hoja de resumen existente.")
             ranges.append(quoted(guard.sheet) + guard.range)
         result = self.google.grids(ranges)
         for guard in m.formula_guards:
             if guard.sheet not in result or formula_checksum(result[guard.sheet]) != guard.checksum:
                 raise blocked("Cambiaron las fórmulas aprobadas que excluyen movimientos inactivos.")
-        if any(title not in result for title in [s.sheet_name] +
-               ([s.catalog_sheet_name] if m.catalog else []) + ([s.trash_sheet_name] if trash else [])):
+        expected_titles = ([s.sheet_name] + ([s.catalog_sheet_name] if m.catalog else []) +
+                           ([s.trash_sheet_name] if trash else []) +
+                           ([s.operations_sheet_name] if operations_sheet is not None else []))
+        if any(title not in result for title in expected_titles):
             raise blocked("Google Sheets devolvió una lectura incompleta.")
+        if operations_sheet is not None:
+            operation_rows = cells(result[s.operations_sheet_name])
+            operation_headers = [raw(operation_rows.get(1, {}).get(i, {})) or ""
+                                 for i in range(len(OPERATIONS_HEADERS))]
+            if operation_headers != list(OPERATIONS_HEADERS):
+                raise blocked("Los encabezados del registro de operaciones cambiaron.")
         grid = cells(result[s.sheet_name])
         if id_col is not None:
             for number, row in grid.items():
@@ -502,7 +553,7 @@ class Sheets:
                                for row in m.boundary_rows},
             "trash_id": trash["sheetId"] if trash else None,
         }
-        return grid, result, trash, digest(structural)
+        return grid, result, trash, digest(structural), operations_sheet
 
     def diagnose(self):
         s, m = self.settings, self.mapping
@@ -515,6 +566,7 @@ class Sheets:
                 "movimientos": s.sheet_name in sheets,
                 "catalogos": s.catalog_sheet_name in sheets,
                 "papelera": s.trash_sheet_name in sheets,
+                "operaciones": s.operations_sheet_name in sheets,
             },
             "formula_sheets_present": all(guard.sheet in sheets for guard in m.formula_guards),
             "structure_ready": None,
@@ -526,6 +578,8 @@ class Sheets:
             required.append("catalogos")
         if m.trash_approved and not m.logical_delete and s.trash_sheet_name not in sheets:
             required.append("papelera")
+        if s.writes_enabled and s.operations_sheet_name not in sheets:
+            required.append("operaciones")
         if not checks["formula_sheets_present"]:
             required.append("resumen_formulas")
         if required:
@@ -533,7 +587,7 @@ class Sheets:
                     "error_message": "No existe una pestaña necesaria en el libro de Google Sheets.",
                     "checks": checks, "details": {"missing": required}}
         try:
-            self.read()
+            self.read(operations=True)
         except Problem as exc:
             return {"ok": False, "error_code": exc.code, "error_message": exc.message,
                     "checks": checks, "details": exc.details}
@@ -591,9 +645,95 @@ class Sheets:
             item["local_key"] = f"unidentified:{item['revision']}:{number}"
         return Row(number, item, meta["BSM_LAST_OP"], original)
 
-    def read(self, verify=True):
+    def parse_operations(self, grid):
+        rows, operations = cells(grid), {}
+        for number, row in sorted(rows.items()):
+            if number == 1:
+                continue
+            cells_in_row = [row.get(index, {}) for index in range(len(OPERATIONS_HEADERS))]
+            try:
+                values = [raw(cell) for cell in cells_in_row]
+            except (TypeError, ValueError):
+                raise blocked("Hay una fila inválida en el registro de operaciones.",
+                              {"row": number}) from None
+            if all(value in (None, "") for value in values):
+                continue
+            try:
+                if any("formulaValue" in cell.get("userEnteredValue", {}) for cell in cells_in_row):
+                    raise ValueError
+                op_id = uuid_text(values[0]) if isinstance(values[0], str) else None
+                entity_id = uuid_text(values[1]) if isinstance(values[1], str) else None
+                action = values[2] if isinstance(values[2], str) else None
+                request_hash = values[3] if isinstance(values[3], str) else None
+                expected_revision = values[4]
+                result_revision = values[5] if isinstance(values[5], str) else None
+                result_state = values[6] if isinstance(values[6], str) else None
+                result_json = values[7] if isinstance(values[7], str) else None
+                recorded_at = values[8] if isinstance(values[8], str) else None
+                if (not op_id or not entity_id or action not in OPERATIONS_ACTIONS
+                    or not request_hash or not re.fullmatch(r"[0-9a-f]{64}", request_hash)
+                    or expected_revision not in (None, "") and (
+                        not isinstance(expected_revision, str)
+                        or not re.fullmatch(r"[0-9a-f]{64}", expected_revision))
+                    or not result_revision or not re.fullmatch(r"[0-9a-f]{64}", result_revision)
+                    or result_state not in {"activo", "papelera"}
+                    or result_state != ("papelera" if action == "DELETE" else "activo")
+                    or not result_json or not recorded_at
+                    or not datetime.fromisoformat(recorded_at).tzinfo
+                    or op_id in operations):
+                    raise ValueError
+                item = json.loads(result_json)
+                required = {"id", "fecha", "tipo", "categoria", "monto", "descripcion",
+                            "revision", "created_at", "updated_at", "estado", "editable"}
+                optional = {"periodo", "deleted_at"}
+                if (not isinstance(item, dict) or not required <= set(item)
+                    or set(item) - required - optional
+                    or item.get("id") != entity_id or item.get("revision") != result_revision
+                    or item.get("estado") != result_state or item.get("editable") is not True):
+                    raise ValueError
+                period = item.get("periodo")
+                if period is not None and not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", period):
+                    raise ValueError
+                for key in ("created_at", "updated_at", "deleted_at"):
+                    value = item.get(key)
+                    if value is not None and (
+                        not isinstance(value, str) or not datetime.fromisoformat(value).tzinfo
+                    ):
+                        raise ValueError
+                schema = HistoricalFields if item["fecha"] is None and period else Fields
+                fields = schema.model_validate({field: item[field] for field in FIELDS})
+                expected_item = movement(entity_id, fields, state=result_state,
+                                         created=item["created_at"], updated=item["updated_at"],
+                                         deleted=item.get("deleted_at"), period=period)
+                if item != expected_item:
+                    raise ValueError
+                operations[op_id] = Operation(
+                    op_id, entity_id, action, request_hash,
+                    None if expected_revision in (None, "") else expected_revision,
+                    result_revision, result_state, item, recorded_at)
+            except (AttributeError, TypeError, ValueError, OverflowError):
+                raise blocked("Hay una fila inválida en el registro de operaciones.",
+                              {"row": number}) from None
+        return operations
+
+    def append_operation_request(self, operations_id, operation):
+        values = [
+            typed(operation.operation_id),
+            typed(operation.entity_id),
+            typed(operation.action),
+            typed(operation.request_hash),
+            typed(operation.expected_revision),
+            typed(operation.result_revision),
+            typed(operation.result_state),
+            typed(json.dumps(operation.result_item, ensure_ascii=False, separators=(",", ":"))),
+            typed(operation.recorded_at),
+        ]
+        return {"appendCells": {"sheetId": operations_id, "rows": [{"values": values}],
+                                "fields": "userEnteredValue"}}
+
+    def read(self, verify=True, operations=False):
         m, s = self.mapping, self.settings
-        active_grid, grids, trash, fingerprint = self.grids()
+        active_grid, grids, trash, fingerprint, operations_sheet = self.grids(operations=operations)
         if verify and fingerprint != m.fingerprint:
             raise blocked("La huella de estructura no coincide con la revisión autorizada.")
         active, archived, empty, ids, precomputed = [], [], [], {}, {}
@@ -664,8 +804,12 @@ class Sheets:
                 raise blocked("Revisa el rango de categorías configurado.") from None
         entries = [{"tipo": kind or None, "categoria": name} for kind, name in sorted(categories)]
         catalog = dict(items=entries, allow_free=m.allow_free_category, version=digest(entries))
+        parsed_operations = (self.parse_operations(grids[s.operations_sheet_name])
+                             if operations and operations_sheet is not None else None)
         return State(active, archived, empty, catalog, fingerprint, trash["sheetId"] if trash else None,
-                     trash_free, precomputed)
+                     trash_free, precomputed,
+                     operations_sheet["sheetId"] if operations_sheet is not None else None,
+                     operations_sheet is not None, parsed_operations)
 
     def write_values(self, number, values):
         return [update(self.mapping.sheet_id, number, self.mapping.headers.index(name), [typed(value)])

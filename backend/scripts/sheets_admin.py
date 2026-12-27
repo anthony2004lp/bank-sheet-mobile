@@ -166,10 +166,11 @@ def main():
                 raise blocked("Usa --confirm NORMALIZAR después de revisar el libro.")
             report = repo.normalize()
         elif args.command in {"review", "seal"}:
-            state = repo.read(verify=False)
+            state = repo.read(verify=False, operations=True)
             report = {"fingerprint": state.fingerprint, "active_rows": len(state.active),
                       "trash_rows": len(state.trash), "missing_ids": sum(not r.item["id"] for r in state.active),
-                      "catalog_entries": len(state.catalog["items"])}
+                      "catalog_entries": len(state.catalog["items"]),
+                      "operations_logged": len(state.operations or {})}
             if args.command == "seal":
                 if not args.out or args.confirm != state.fingerprint:
                     raise blocked("Tras revisar la estructura, confirma la huella con --confirm e indica --out.")

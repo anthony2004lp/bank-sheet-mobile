@@ -3,7 +3,7 @@ import copy
 import pytest
 
 from app.config import Settings
-from app.sheets import Mapping, Sheets, typed
+from app.sheets import OPERATIONS_HEADERS, Mapping, Sheets, typed
 
 IDENTITY = "2ba77807-e8db-4cf3-8a62-16e55fa88b50"
 OPERATION = "8c5fb753-f416-4f81-9d31-e834bf341a06"
@@ -17,7 +17,10 @@ def cell(value):
 
 
 class SyntheticGoogle:
-    def __init__(self):
+    def __init__(self, movement_title="Movimientos",
+                 operations_title="BSM_Operaciones"):
+        self.movement_title = movement_title
+        self.operations_title = operations_title
         self.headers = ["Clase", "Concepto", "Fecha", "Importe", "Rubro", "Impacto", "Nota",
                         "BSM_ID", "BSM_CREATED_AT", "BSM_UPDATED_AT", "BSM_LAST_OP"]
         self.active = {1: [cell(value) for value in self.headers],
@@ -26,6 +29,7 @@ class SyntheticGoogle:
                            cell("Datos externos"), cell(IDENTITY), {}, {}, {}],
                        12: [{}, {}, {}, {}, {}, {"userEnteredValue": {"formulaValue": "=D12"}}]}
         self.archive = {1: [cell("BSM_ARCHIVE_V1")]}
+        self.operations = {1: [cell(header) for header in OPERATIONS_HEADERS]}
         self.batches = []
         self.sheet_id = 5
 
@@ -33,7 +37,8 @@ class SyntheticGoogle:
         return {"properties": {"locale": "es_PE", "timeZone": "America/Lima"},
                 "sheets": [{"properties": {"sheetId": ident, "title": title,
                                            "gridProperties": {"rowCount": 20, "columnCount": 16}}}
-                           for ident, title in [(5, "Movimientos"), (6, "BSM_Papelera"), (7, "Dashboard")]]}
+                           for ident, title in [(5, self.movement_title), (6, "BSM_Papelera"),
+                                                (7, "Dashboard"), (8, self.operations_title)]]}
 
     @staticmethod
     def grid(data):
@@ -41,15 +46,17 @@ class SyntheticGoogle:
                              for i in range(1, max(data) + 1)]}]
 
     def grids(self, ranges):
-        return {"Movimientos": self.grid(self.active), "BSM_Papelera": self.grid(self.archive)}
+        return {self.movement_title: self.grid(self.active),
+                "BSM_Papelera": self.grid(self.archive),
+                self.operations_title: self.grid(self.operations)}
 
     def batch(self, requests):
         self.batches.append(copy.deepcopy(requests))
         for request in requests:
             if "appendCells" in request:
                 entry = request["appendCells"]
-                self.archive[max(self.archive) + 1] = [
-                    cell(c["userEnteredValue"]["stringValue"]) for c in entry["rows"][0]["values"]]
+                table = self.operations if entry["sheetId"] == 8 else self.archive
+                self._put(table, max(table) + 1, 0, entry["rows"][0]["values"], ["userEnteredValue"])
             elif "copyPaste" in request:
                 destination = request["copyPaste"]["destination"]
                 self._put(self.active, destination["startRowIndex"] + 1, destination["startColumnIndex"],
@@ -57,7 +64,12 @@ class SyntheticGoogle:
             else:
                 entry = request["updateCells"]
                 start = entry["start"]
-                table = self.active if start["sheetId"] == self.sheet_id else self.archive
+                if start["sheetId"] == self.sheet_id:
+                    table = self.active
+                elif start["sheetId"] == 6:
+                    table = self.archive
+                else:
+                    table = self.operations
                 self._put(table, start["rowIndex"] + 1, start["columnIndex"],
                           entry["rows"][0]["values"], entry["fields"].split(","))
 
