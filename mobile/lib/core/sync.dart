@@ -63,6 +63,14 @@ class CredentialsStore {
     key: 'connection',
     value: jsonEncode({'url': connection.url, 'key': connection.key}),
   );
+
+  Future<bool> isActive() async =>
+      await _storage.read(key: 'connection_active') != 'false';
+
+  Future<void> setActive(bool active) =>
+      _storage.write(key: 'connection_active', value: '$active');
+
+  Future<void> delete() => _storage.delete(key: 'connection');
 }
 
 class RemoteFailure implements Exception {
@@ -76,7 +84,11 @@ String syncMessage(String? code) => switch (code) {
   null => 'Sin conexión comprobada',
   'ok' => 'Servidor disponible en la última sincronización',
   'network' || 'google_unavailable' =>
-    'No se pudo conectar. Los datos locales siguen disponibles.',
+    'No se pudo conectar con el servidor. Revisa tu conexión a internet e inténtalo de nuevo.',
+  'request_failed' => 'El servidor devolvió un error inesperado.',
+  'http_error' => 'La operación no está disponible en el servidor.',
+  'local_error' => 'No se pudo completar la sincronización. Inténtalo de nuevo.',
+  'invalid_snapshot' => 'La respuesta del servidor no tiene el formato esperado.',
   'invalid_key' || 'auth_unconfigured' => 'Revisa la credencial en Ajustes.',
   'google_quota' || 'rate_limit' => 'Límite temporal de solicitudes.',
   'google_access' ||

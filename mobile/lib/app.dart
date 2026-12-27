@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/controller.dart';
+import 'core/sync.dart';
 import 'features/overview.dart';
 import 'features/movements.dart';
 import 'features/settings.dart';
@@ -38,7 +39,7 @@ class _BankSheetAppState extends ConsumerState<BankSheetApp>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       final ledger = ref.read(controllerProvider);
-      if (ledger.automatic && ledger.connection != null) {
+      if (ledger.automatic && ledger.connected) {
         unawaited(ledger.sync());
       }
       unawaited(ledger.reload());
@@ -172,6 +173,14 @@ class _LedgerHomeState extends ConsumerState<LedgerHome> {
             FintechErrorBanner(
               message: ledger.loadingError!,
               onRetry: ledger.reload,
+            ),
+          if (ledger.connected &&
+              !ledger.syncing &&
+              ledger.status != null &&
+              ledger.status != 'ok')
+            FintechErrorBanner(
+              message: syncMessage(ledger.status),
+              onRetry: () => unawaited(ledger.sync()),
             ),
           Expanded(
             child: IndexedStack(

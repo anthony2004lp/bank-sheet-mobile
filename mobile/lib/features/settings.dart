@@ -22,6 +22,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   final _url = TextEditingController();
   final _key = TextEditingController();
   bool _saving = false;
+  bool _disconnecting = false;
   bool _filled = false;
 
   @override
@@ -36,8 +37,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final ledger = ref.watch(controllerProvider);
     final cache = ledger.cache;
     final palette = AppPalette.of(context);
+    final connected = ledger.connected;
+    final saved = ledger.connection != null;
+    final failed =
+        connected &&
+        !ledger.syncing &&
+        ledger.status != null &&
+        ledger.status != 'ok';
     if (!_filled && ledger.connection != null) {
       _url.text = ledger.connection!.url;
+      _key.text = ledger.connection!.key;
       _filled = true;
     }
     return ListView(
@@ -120,54 +129,101 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             children: [
               TextField(
                 controller: _url,
+                readOnly: connected,
                 keyboardType: TextInputType.url,
                 autocorrect: false,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'URL HTTPS del servidor',
-                  prefixIcon: Icon(Icons.link_rounded),
+                  prefixIcon: const Icon(Icons.link_rounded),
+                  suffixIcon: connected
+                      ? const Icon(Icons.lock_rounded)
+                      : null,
+                  helperText: connected
+                      ? 'Desconecta para editar la URL.'
+                      : saved
+                      ? 'Puedes editar la URL y volver a conectar.'
+                      : null,
                 ),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: _key,
+                readOnly: connected,
                 obscureText: true,
                 autocorrect: false,
                 enableSuggestions: false,
                 decoration: InputDecoration(
-                  labelText: ledger.connection == null
-                      ? 'Clave de acceso'
-                      : 'Nueva clave de acceso',
+                  labelText: 'Clave de acceso',
                   prefixIcon: const Icon(Icons.key_rounded),
-                  helperText: ledger.connection == null
-                      ? null
-                      : 'Déjala vacía para conservar la clave de esta URL.',
+                  suffixIcon: connected
+                      ? const Icon(Icons.lock_rounded)
+                      : null,
+                  helperText: connected
+                      ? 'Desconecta para editar la clave.'
+                      : saved
+                      ? 'Se conserva la clave guardada; edítala si deseas cambiarla.'
+                      : null,
                 ),
               ),
               const SizedBox(height: 14),
               FilledButton(
+                style: connected && !_saving
+                    ? FilledButton.styleFrom(
+                        backgroundColor: palette.expenseContainer,
+                        foregroundColor: palette.onExpenseContainer,
+                      )
+                    : null,
                 onPressed: _saving || ledger.syncing
                     ? null
                     : () async {
-                        setState(() => _saving = true);
+                        final disconnecting = connected;
+                        final messenger = ScaffoldMessenger.of(context);
+                        void notify(String message) {
+                          messenger
+                            ..hideCurrentSnackBar()
+                            ..showSnackBar(SnackBar(content: Text(message)));
+                        }
+
+                        setState(() {
+                          _saving = true;
+                          _disconnecting = disconnecting;
+                        });
                         try {
-                          await ledger.configure(_url.text, _key.text);
-                          _key.clear();
-                          if (context.mounted) {
-                            feedback(
-                              context,
-                              'Configuración guardada. Conectando…',
+                          if (disconnecting) {
+                            await ledger.disconnect();
+                            notify(
+                              'Conexión desactivada. Puedes editar los datos y volver a conectar.',
+                            );
+                          } else {
+                            final code = await ledger.configure(
+                              _url.text,
+                              _key.text,
+                            );
+                            final current = ledger.connection;
+                            if (current != null) {
+                              _url.text = current.url;
+                              _key.text = current.key;
+                              _filled = true;
+                            }
+                            notify(
+                              code == 'ok'
+                                  ? 'Conexión guardada y activa.'
+                                  : 'Error de conexión: ${syncMessage(code)}',
                             );
                           }
                         } catch (error) {
-                          if (context.mounted) {
-                            feedback(context, safeError(error));
-                          }
+                          notify(safeError(error));
                         } finally {
-                          if (mounted) setState(() => _saving = false);
+                          if (mounted) {
+                            setState(() {
+                              _saving = false;
+                              _disconnecting = false;
+                            });
+                          }
                         }
                       },
                 child: _saving
-                    ? const Row(
+                    ? Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           SizedBox(
@@ -178,11 +234,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                               color: Colors.white,
                             ),
                           ),
-                          SizedBox(width: 10),
-                          Text('Conectando…'),
+                          const SizedBox(width: 10),
+                          Text(
+                            _disconnecting ? 'Desconectando…' : 'Conectando…',
+                          ),
                         ],
                       )
-                    : const Text('Guardar y conectar'),
+                    : Text(connected ? 'Desconectar' : 'Conectar y guardar'),
               ),
               const SizedBox(height: 12),
               Container(
@@ -191,19 +249,37 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   vertical: 10,
                 ),
                 decoration: BoxDecoration(
-                  color: palette.surfaceSubtle,
+                  color: failed
+                      ? palette.expenseContainer
+                      : palette.surfaceSubtle,
                   borderRadius: BorderRadius.circular(12),
+                  border: failed
+                      ? Border.all(
+                          color: palette.expense.withValues(alpha: 0.35),
+                        )
+                      : null,
                 ),
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Icon(
                       ledger.syncing
                           ? Icons.sync_rounded
+                          : !connected
+                          ? Icons.link_off_rounded
+                          : failed
+                          ? Icons.error_outline_rounded
                           : ledger.status == 'ok'
                           ? Icons.cloud_done_rounded
                           : Icons.cloud_outlined,
                       size: 18,
-                      color: ledger.status == 'ok' || ledger.syncing
+                      color: ledger.syncing
+                          ? palette.primaryAccent
+                          : !connected
+                          ? palette.textSecondary
+                          : failed
+                          ? palette.expense
+                          : ledger.status == 'ok'
                           ? palette.income
                           : palette.textSecondary,
                     ),
@@ -212,11 +288,21 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       child: Text(
                         ledger.syncing
                             ? 'Conectando con el servidor…'
-                            : syncMessage(ledger.status),
+                            : !connected && saved
+                            ? 'Conexión desactivada. Puedes editar los datos y volver a conectar.'
+                            : !connected
+                            ? 'Sin conexión. Escribe la URL y la clave para conectar.'
+                            : failed
+                            ? 'Error de conexión: ${syncMessage(ledger.status)}'
+                            : ledger.status == 'ok'
+                            ? syncMessage(ledger.status)
+                            : 'Conexión guardada. Comprobando el servidor…',
                         style: TextStyle(
                           fontSize: 12.5,
-                          fontWeight: FontWeight.w500,
-                          color: palette.textSecondary,
+                          fontWeight: failed ? FontWeight.w600 : FontWeight.w500,
+                          color: failed
+                              ? palette.onExpenseContainer
+                              : palette.textSecondary,
                         ),
                       ),
                     ),
