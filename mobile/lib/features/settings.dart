@@ -208,7 +208,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                             notify(
                               code == 'ok'
                                   ? 'Conexión guardada y activa.'
-                                  : 'Error de conexión: ${syncMessage(code)}',
+                                  : syncMessage(code),
                             );
                           }
                         } catch (error) {
@@ -293,7 +293,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                             : !connected
                             ? 'Sin conexión. Escribe la URL y la clave para conectar.'
                             : failed
-                            ? 'Error de conexión: ${syncMessage(ledger.status)}'
+                            ? syncMessage(ledger.status)
                             : ledger.status == 'ok'
                             ? syncMessage(ledger.status)
                             : 'Conexión guardada. Comprobando el servidor…',
