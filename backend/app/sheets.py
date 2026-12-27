@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 import socket
 from dataclasses import dataclass
@@ -11,7 +12,7 @@ from uuid import UUID, uuid4
 
 import google_auth_httplib2
 import httplib2
-from google.auth.exceptions import GoogleAuthError
+from google.auth.exceptions import GoogleAuthError, TransportError
 from google.oauth2.service_account import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
@@ -20,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from .domain import (ACTIVE_LABEL, DELETED_COL, FIELDS, INACTIVE_LABEL, LOGICAL_TECH,
                      STATUS_COL, TECH, Fields, HistoricalFields, Kind, Problem, digest, movement, now)
 
+log = logging.getLogger("banksheetmobile")
 EPOCH = date(1899, 12, 30)
 TRASH_HEADER = "BSM_ARCHIVE_V1"
 LOCK = RLock()
@@ -127,60 +129,176 @@ def normalized_type(value, mapping):
     raise ValueError("Tipo inválido")
 
 
+def clean_setting(value):
+    if value is None:
+        return ""
+    if hasattr(value, "get_secret_value"):
+        value = value.get_secret_value()
+    return value.strip().lstrip("\ufeff") if isinstance(value, str) else str(value).strip()
+
+
+def parse_google_credentials(raw):
+    info = json.loads(clean_setting(raw))
+    if isinstance(info, str):
+        info = json.loads(info)
+    if not isinstance(info, dict):
+        raise ValueError("La credencial debe ser un objeto JSON")
+    key = info.get("private_key")
+    if isinstance(key, str) and "\\n" in key:
+        info = dict(info, private_key=key.replace("\\n", "\n"))
+    return info
+
+
+def google_credential_source(settings):
+    if clean_setting(settings.google_creds_json):
+        return "env_json"
+    if clean_setting(settings.google_creds_path):
+        return "file"
+    return "none"
+
+
+def _google_error_info(exc):
+    content = getattr(exc, "content", b"")
+    text = content.decode("utf-8", "replace") if isinstance(content, (bytes, bytearray)) else str(content or "")
+    status, reasons, message = "", set(), ""
+    try:
+        payload = json.loads(text)
+    except (TypeError, ValueError):
+        return status, reasons, message
+    error = payload.get("error") if isinstance(payload, dict) else None
+    if not isinstance(error, dict):
+        return status, reasons, message
+    if isinstance(error.get("status"), str):
+        status = error["status"]
+    if isinstance(error.get("message"), str):
+        message = error["message"].casefold()
+    entries = error.get("errors")
+    if isinstance(entries, list):
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            for key in ("reason", "domain"):
+                value = entry.get(key)
+                if isinstance(value, str):
+                    reasons.add(value)
+    return status, reasons, message
+
+
 class Google:
+    QUOTA_REASONS = {
+        "rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded", "dailyLimitExceeded",
+        "RATE_LIMIT_EXCEEDED", "RESOURCE_EXHAUSTED",
+    }
+    DISABLED_REASONS = {"accessNotConfigured", "SERVICE_DISABLED", "serviceDisabled"}
+
     def __init__(self, settings, readonly=False):
         self.settings = settings
+        if not clean_setting(settings.spreadsheet_id):
+            raise Problem(503, "google_unconfigured", "Falta configurar el libro de Google Sheets.",
+                          {"reason": "spreadsheet_id_missing"})
+        source = google_credential_source(settings)
+        if source == "none":
+            raise Problem(503, "google_unconfigured", "Configura la credencial de Google Sheets del servidor.",
+                          {"reason": "credentials_missing"})
+        if source == "env_json" and clean_setting(settings.google_creds_path):
+            log.warning("GOOGLE_CREDS_JSON y GOOGLE_CREDS_PATH están definidas; se usa GOOGLE_CREDS_JSON")
+        scope = "https://www.googleapis.com/auth/spreadsheets"
+        if readonly or not (settings.writes_enabled or settings.allow_schema_maintenance):
+            scope += ".readonly"
+        if source == "env_json":
+            try:
+                info = parse_google_credentials(settings.google_creds_json)
+                creds = Credentials.from_service_account_info(info, scopes=[scope])
+            except (ValueError, TypeError, KeyError, GoogleAuthError):
+                log.warning("La variable GOOGLE_CREDS_JSON no contiene una credencial válida")
+                raise Problem(503, "google_credentials_invalid",
+                              "La credencial JSON de Google del servidor no es válida.",
+                              {"source": "env_json"}) from None
+        else:
+            try:
+                creds = Credentials.from_service_account_file(
+                    clean_setting(settings.google_creds_path), scopes=[scope])
+            except (OSError, ValueError, TypeError, KeyError, GoogleAuthError):
+                log.warning("No se pudo cargar GOOGLE_CREDS_PATH")
+                raise Problem(503, "google_credentials_invalid",
+                              "No se pudo leer la credencial de Google del servidor.",
+                              {"source": "file"}) from None
         try:
-            path, secret = settings.google_creds_path, settings.google_creds_json
-            if not settings.spreadsheet_id or bool(path) == bool(secret):
-                raise ValueError
-            scope = "https://www.googleapis.com/auth/spreadsheets"
-            if readonly or not (settings.writes_enabled or settings.allow_schema_maintenance):
-                scope += ".readonly"
-            if path:
-                creds = Credentials.from_service_account_file(path, scopes=[scope])
-            else:
-                creds = Credentials.from_service_account_info(
-                    json.loads(secret.get_secret_value()), scopes=[scope])
             transport = google_auth_httplib2.AuthorizedHttp(
                 creds, http=httplib2.Http(timeout=settings.google_timeout_seconds))
             self.api = build("sheets", "v4", http=transport, cache_discovery=False).spreadsheets()
-        except (ValueError, TypeError, KeyError, OSError, GoogleAuthError):
-            raise Problem(503, "google_unconfigured", "Configura el acceso de Google Sheets.") from None
+        except (ValueError, TypeError, OSError, GoogleAuthError):
+            raise Problem(503, "google_credentials_invalid",
+                          "No se pudo inicializar el cliente de Google Sheets.") from None
 
-    def execute(self, request):
+    def execute(self, request, action="read"):
         try:
             return request.execute(num_retries=0)
         except HttpError as exc:
-            status = exc.resp.status
-            retry = exc.resp.get("retry-after", "")
-            retry = int(retry) if retry.isascii() and retry.isdigit() and len(retry) < 10 else None
-            if status == 429:
+            resp = getattr(exc, "resp", None)
+            status = getattr(resp, "status", None)
+            try:
+                status = int(status) if status is not None else None
+            except (TypeError, ValueError):
+                status = None
+            raw_retry = resp.get("retry-after", "") if hasattr(resp, "get") else ""
+            retry = int(raw_retry) if (isinstance(raw_retry, str) and raw_retry.isascii()
+                                       and raw_retry.isdigit() and len(raw_retry) < 10) else None
+            label, reasons, message = _google_error_info(exc)
+            if (status == 429 or label == "RESOURCE_EXHAUSTED" or reasons & self.QUOTA_REASONS
+                    or "quota exceeded" in message):
                 raise Problem(429, "google_quota", "Google Sheets limitó las solicitudes.", retry=retry) from None
-            if status >= 500:
+            if status == 401 or label == "UNAUTHENTICATED":
+                raise Problem(503, "google_auth",
+                              "Google rechazó la autenticación de la cuenta de servicio.") from None
+            if status == 403:
+                if (label == "SERVICE_DISABLED" or reasons & self.DISABLED_REASONS
+                        or "has not been used in project" in message or "it is disabled" in message
+                        or "api is not enabled" in message):
+                    raise Problem(503, "google_api_disabled",
+                                  "La API de Google Sheets no está habilitada en el proyecto de Google Cloud.") from None
+                raise Problem(503, "google_permission",
+                              "La cuenta de servicio no tiene permiso sobre el libro de Google Sheets.") from None
+            if status == 404 or label == "NOT_FOUND":
+                if "unable to parse range" in message or "range not found" in message:
+                    code = "google_write_error" if action == "write" else "google_read_error"
+                    raise Problem(503, code,
+                                  "Google Sheets rechazó la operación sobre el rango configurado.") from None
+                raise Problem(503, "google_spreadsheet_not_found",
+                              "No se encontró el libro configurado. Revisa SPREADSHEET_ID y el acceso de la cuenta de servicio.") from None
+            if status is None or status >= 500:
                 raise Problem(503, "google_unavailable", "Google Sheets no está disponible.", retry=retry) from None
-            if status in (401, 403, 404):
-                raise Problem(503, "google_access", "Revisa el acceso al libro autorizado.") from None
-            raise blocked("Google Sheets rechazó la estructura o la operación configurada.") from None
-        except (OSError, socket.timeout, httplib2.HttpLib2Error, GoogleAuthError):
+            if action == "write":
+                raise Problem(503, "google_write_error",
+                              "Google Sheets rechazó la operación de escritura.") from None
+            raise Problem(503, "google_read_error",
+                          "Google Sheets rechazó la lectura del libro configurado.") from None
+        except TransportError:
+            raise Problem(503, "google_unavailable", "No se pudo comunicar con Google Sheets.") from None
+        except GoogleAuthError:
+            raise Problem(503, "google_auth",
+                          "Google rechazó la autenticación de la cuenta de servicio.") from None
+        except (OSError, socket.timeout, httplib2.HttpLib2Error):
             raise Problem(503, "google_unavailable", "No se pudo comunicar con Google Sheets.") from None
 
     def metadata(self):
         return self.execute(self.api.get(
             spreadsheetId=self.settings.spreadsheet_id,
             fields="properties(locale,timeZone),namedRanges(namedRangeId,range),"
-                   "sheets(properties,merges,basicFilter,filterViews,protectedRanges,tables)"))
+                   "sheets(properties,merges,basicFilter,filterViews,protectedRanges,tables)"),
+            "metadata")
 
     def grids(self, ranges):
         result = self.execute(self.api.get(
             spreadsheetId=self.settings.spreadsheet_id, ranges=ranges,
-            fields=f"sheets(properties(sheetId,title),data(startRow,startColumn,rowData(values({CELL_FIELDS}))))"))
+            fields=f"sheets(properties(sheetId,title),data(startRow,startColumn,rowData(values({CELL_FIELDS}))))"),
+            "read")
         return {sheet["properties"]["title"]: sheet.get("data", []) for sheet in result["sheets"]}
 
     def batch(self, requests):
         if requests:
             self.execute(self.api.batchUpdate(
-                spreadsheetId=self.settings.spreadsheet_id, body={"requests": requests}))
+                spreadsheetId=self.settings.spreadsheet_id, body={"requests": requests}), "write")
 
 
 def a1(index):

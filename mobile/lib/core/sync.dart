@@ -83,17 +83,50 @@ class RemoteFailure implements Exception {
 String syncMessage(String? code) => switch (code) {
   null => 'Sin conexión comprobada',
   'ok' => 'Servidor disponible en la última sincronización',
-  'network' || 'google_unavailable' =>
-    'No se pudo conectar con el servidor. Revisa tu conexión a internet e inténtalo de nuevo.',
+  'network' =>
+    'No se pudo conectar con el servidor. Revisa tu conexión a internet y la URL en Ajustes.',
+  'network_timeout' =>
+    'El servidor tardó demasiado en responder. Comprueba tu conexión e inténtalo de nuevo.',
+  'network_tls' =>
+    'No se pudo establecer una conexión segura con el servidor. Revisa la URL en Ajustes.',
+  'backend_not_found' =>
+    'La URL no corresponde a un servidor BankSheetMobile. Revisa la URL en Ajustes.',
+  'server_unavailable' =>
+    'El servidor no está disponible temporalmente. Inténtalo de nuevo en unos minutos.',
   'request_failed' => 'El servidor devolvió un error inesperado.',
   'http_error' => 'La operación no está disponible en el servidor.',
   'local_error' => 'No se pudo completar la sincronización. Inténtalo de nuevo.',
-  'invalid_snapshot' => 'La respuesta del servidor no tiene el formato esperado.',
-  'invalid_key' || 'auth_unconfigured' => 'Revisa la credencial en Ajustes.',
-  'google_quota' || 'rate_limit' => 'Límite temporal de solicitudes.',
-  'google_access' ||
-  'google_unconfigured' => 'Revisa el acceso del servidor a Google Sheets.',
-  'schema_unprepared' => 'Revisa el esquema y el mapeo en Google Sheets.',
+  'invalid_snapshot' || 'snapshot_limit' =>
+    'La respuesta del servidor no tiene el formato esperado. Se conservó la última foto completa.',
+  'invalid_key' =>
+    'La clave de acceso no es válida. Actualiza la credencial en Ajustes.',
+  'auth_unconfigured' =>
+    'El servidor no tiene configurada la clave de acceso. Revisa APP_API_KEY en Render.',
+  'rate_limit' => 'Demasiadas solicitudes al servidor. Espera un momento.',
+  'google_unavailable' =>
+    'Google Sheets no está disponible temporalmente. Inténtalo de nuevo en unos minutos.',
+  'google_quota' =>
+    'Google Sheets limitó temporalmente las solicitudes. Espera unos minutos.',
+  'google_unconfigured' || 'google_credentials_missing' =>
+    'El servidor no tiene configurada la conexión con Google Sheets. Revisa GOOGLE_CREDS_JSON y SPREADSHEET_ID en Render.',
+  'google_credentials_invalid' =>
+    'La credencial de Google del servidor no es válida. Revisa GOOGLE_CREDS_JSON en Render.',
+  'google_auth' =>
+    'Google rechazó la autenticación de la cuenta de servicio del servidor. Revisa la credencial de Google en Render.',
+  'google_permission' || 'google_access' =>
+    'La cuenta de servicio no tiene permiso sobre el libro de Google Sheets. Compártelo como Editor.',
+  'google_spreadsheet_not_found' =>
+    'No se encontró el libro configurado en Google Sheets. Revisa SPREADSHEET_ID y el acceso de la cuenta de servicio.',
+  'google_sheet_missing' =>
+    'No existe una pestaña necesaria en el libro de Google Sheets. Revisa SHEET_NAME, CATALOG_SHEET_NAME y TRASH_SHEET_NAME.',
+  'google_api_disabled' =>
+    'La API de Google Sheets no está habilitada en el proyecto de Google Cloud.',
+  'google_read_error' =>
+    'Google Sheets rechazó la lectura del libro. Revisa el mapeo y los rangos configurados.',
+  'google_write_error' =>
+    'Google Sheets rechazó la escritura en el libro. Revisa los permisos de la cuenta de servicio.',
+  'schema_unprepared' =>
+    'El libro no coincide con la estructura esperada. Revisa el mapeo y el esquema en Google Sheets.',
   'writes_disabled' => 'El servidor todavía no permite escrituras.',
   'trash_disabled' => 'La papelera requiere una estrategia aprobada.',
   'maintenance_disabled' => 'El mantenimiento está desactivado en el servidor.',
@@ -109,8 +142,6 @@ String syncMessage(String? code) => switch (code) {
     'Revisa el resultado en Google Sheets antes de continuar.',
   'different_book' =>
     'El servidor apunta a otro libro. Conserva los pendientes y revisa la configuración.',
-  'invalid_snapshot' ||
-  'snapshot_limit' => 'Se conservó la última foto completa. Revisa el origen.',
   'configuration' => 'Configura la conexión en Ajustes.',
   'sync_busy' => 'Hay otra sincronización en curso.',
   _ => 'Se requiere revisar la operación o la configuración.',
@@ -150,7 +181,7 @@ class LedgerApi {
       final response = error.response;
       final status = response?.statusCode;
       final body = response?.data;
-      final code = body is Map && body['error'] is Map
+      final bodyCode = body is Map && body['error'] is Map
           ? body['error']['code']
           : null;
       final retryHeader = response?.headers.value('retry-after');
@@ -164,23 +195,31 @@ class LedgerApi {
           retry = null;
         }
       }
+      final fallbackCode = switch (error.type) {
+        DioExceptionType.connectionTimeout ||
+        DioExceptionType.sendTimeout ||
+        DioExceptionType.receiveTimeout => 'network_timeout',
+        DioExceptionType.badCertificate => 'network_tls',
+        _ when status == null => 'network',
+        _ when status == 401 => 'invalid_key',
+        _ when status == 404 => 'backend_not_found',
+        _ when status >= 500 => 'server_unavailable',
+        _ => 'request_failed',
+      };
+      final code = bodyCode is String ? bodyCode : fallbackCode;
       throw RemoteFailure(
-        code is String
-            ? code
-            : status == null
-            ? 'network'
-            : 'request_failed',
+        code,
         status,
         retry,
-        status == null ||
-            {429, 502, 503, 504}.contains(status) &&
-                (code == null ||
-                    {
-                      'google_unavailable',
-                      'google_quota',
-                      'rate_limit',
-                      'mutation_unconfirmed',
-                    }.contains(code)),
+        const {
+          'network',
+          'network_timeout',
+          'server_unavailable',
+          'google_unavailable',
+          'google_quota',
+          'rate_limit',
+          'mutation_unconfirmed',
+        }.contains(code),
       );
     }
   }
