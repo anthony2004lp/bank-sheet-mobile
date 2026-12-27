@@ -1,0 +1,70 @@
+{
+  "sheet_id": 1000,
+  "header_row": 4,
+  "first_row": 5,
+  "last_row": 599,
+  "headers": [
+    "ID",
+    "Fecha",
+    "Periodo",
+    "Tipo",
+    "Categoría",
+    "Descripción",
+    "Monto (S/)",
+    "Impacto Neto (S/)",
+    "Saldo Acum. (S/)",
+    "Persona / Entidad",
+    "Observaciones",
+    "BSM_ID",
+    "BSM_CREATED_AT",
+    "BSM_UPDATED_AT",
+    "BSM_LAST_OP",
+    "BSM_ESTADO",
+    "BSM_DELETED_AT"
+  ],
+  "fields": {
+    "fecha": "Fecha",
+    "tipo": "Tipo",
+    "categoria": "Categoría",
+    "descripcion": "Descripción",
+    "monto": "Monto (S/)"
+  },
+  "date_storage": "serial",
+  "amount_storage": "number",
+  "type_labels": {
+    "Entrada": "Ingreso",
+    "Salida": "Salida"
+  },
+  "type_aliases": {
+    "Sueldo": "Entrada"
+  },
+  "period_column": "Periodo",
+  "catalog": {
+    "range": "C5:C20",
+    "category_column": 2,
+    "type_column": null
+  },
+  "allow_free_category": false,
+  "template_row": 600,
+  "formula_columns": [
+    "ID",
+    "Impacto Neto (S/)",
+    "Saldo Acum. (S/)"
+  ],
+  "boundary_rows": [],
+  "trash_approved": true,
+  "logical_delete": true,
+  "formula_guards": [
+    {
+      "sheet": "Dashboard",
+      "range": "A1:Z1000",
+      "checksum": "94d15262e5e5cd704007d784414728d46e42288c92e429ba61ffd29e406b1020"
+    },
+    {
+      "sheet": "Resumen_Mensual",
+      "range": "A1:Z1000",
+      "checksum": "5baacf16e7cf6926bab111c5a2adfef61cb833ffd03ec62b3aa8919b04321e8c"
+    }
+  ],
+  "fingerprint": "057ae2ccbd7ec5197b31482c8dfeaeddc1138865ddf72b822cd00a69ccfc2ac0"
+}
